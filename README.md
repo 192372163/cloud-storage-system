@@ -38,7 +38,7 @@ The server initializes Firebase Admin before listening. `GET /health` is a liven
 
 ## Screen sharing between devices
 
-Start sharing from **Screen Share** and send the one-time pairing code or email draft to the viewer. On a local development setup, keep the sharing page open on the host PC and have the viewer use the host PC's Wi-Fi IPv4 address on port `5173` (for example, `http://192.168.1.20:5173/watch`). Both devices must be on the same Wi-Fi; the email draft includes a code-prefilled link placeholder. On Windows, find the IPv4 address by running `ipconfig` on the host PC. Allow Node.js through the host PC's firewall if prompted.
+Start sharing from **Screen Share** and send the one-time pairing code or email draft to the viewer. On a local development setup, keep the sharing page open on the host PC and have the viewer use the host PC's Wi-Fi IPv4 address on port `5173` (for example, `http://192.168.1.20:5173/watch`). Both devices must be on the same Wi-Fi; the email draft includes a code-prefilled link placeholder. Keep `VITE_API_BASE_URL` set to `/api/v1` so the viewer uses the host PC's API through Vite's proxy, rather than trying to reach its own `localhost`. On Windows, find the IPv4 address by running `ipconfig` on the host PC. Allow Node.js through the host PC's firewall if prompted.
 
 For viewers outside the local network, deploy the app behind a public HTTPS URL and configure `TURN_URLS` and `TURN_SHARED_SECRET` on the API server. Screen sharing uses a one-time code that expires after 15 minutes; the viewer link only pre-fills the code and still requires the viewer to press **Connect**.
 
