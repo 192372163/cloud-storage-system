@@ -1,25 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Cloud, Eye, EyeOff, FileText, Folder, Image, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { firebaseConfigured } from '../firebase';
+import { clearAuthReturnTo, getAuthErrorMessage, getStoredAuthReturnTo } from '../utils/auth';
 
 export function AuthPage({ mode }) {
   const registerMode = mode === 'register';
-  const { user, loading, signIn, register, sendVerificationEmail, signInWithGoogle } = useAuth();
+  const { user, loading, signIn, register, sendVerificationEmail, signInWithGoogle, redirectError, clearRedirectError } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const returnTo = location.state?.from?.pathname || '/drive';
+  const returnTo = location.state?.from?.pathname || getStoredAuthReturnTo('/drive');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (redirectError) {
+      toast.error(redirectError);
+      clearRedirectError();
+    }
+  }, [redirectError, clearRedirectError]);
+
   if (loading) return <AuthLoading />;
-  if (user) return <Navigate to={returnTo} replace />;
+  if (user) {
+    clearAuthReturnTo();
+    return <Navigate to={returnTo} replace />;
+  }
 
   const submit = async (event) => {
     event.preventDefault();
@@ -38,16 +49,13 @@ export function AuthPage({ mode }) {
     }
   };
 
-  const google = async () => {
+  const google = () => {
     setBusy(true);
-    try {
-      await signInWithGoogle();
-      navigate(returnTo, { replace: true });
-    } catch (error) {
-      if (error.code !== 'auth/popup-closed-by-user') toast.error(getErrorMessage(error));
-    } finally {
+    const result = signInWithGoogle(returnTo);
+    result?.catch((error) => {
+      toast.error(getAuthErrorMessage(error));
       setBusy(false);
-    }
+    });
   };
 
   return (

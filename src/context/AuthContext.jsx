@@ -6,10 +6,13 @@ import {
   sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   updateProfile
 } from 'firebase/auth';
 import { auth, firebaseConfigured } from '../firebase';
+import { isEmbeddedFrame, getAuthErrorMessage, storeAuthReturnTo } from '../utils/auth';
 
 const AuthContext = createContext(null);
 const configurationMessage = 'Add your Firebase web app values to the VITE_FIREBASE_* settings in .env, then restart Vite.';
@@ -17,21 +20,36 @@ const configurationMessage = 'Add your Firebase web app values to the VITE_FIREB
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [redirectError, setRedirectError] = useState('');
 
   useEffect(() => {
     if (!auth) {
       setLoading(false);
       return undefined;
     }
-    return onAuthStateChanged(auth, (nextUser) => {
+    let active = true;
+    getRedirectResult(auth)
+      .catch((error) => {
+        if (active) setRedirectError(getAuthErrorMessage(error));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setLoading(false);
     });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const value = useMemo(() => ({
     user,
     loading,
+    redirectError,
+    clearRedirectError: () => setRedirectError(''),
     signIn: (email, password) => {
       if (!firebaseConfigured) throw new Error(configurationMessage);
       return signInWithEmailAndPassword(auth, email, password);
@@ -53,12 +71,29 @@ export function AuthProvider({ children }) {
       setUser(auth.currentUser);
       return auth.currentUser;
     },
-    signInWithGoogle: () => {
+    signInWithGoogle: (returnTo = '/drive') => {
       if (!firebaseConfigured) throw new Error(configurationMessage);
-      return signInWithPopup(auth, new GoogleAuthProvider());
+      storeAuthReturnTo(returnTo);
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      if (isEmbeddedFrame()) {
+        return signInWithRedirect(auth, provider);
+      }
+
+      const popup = signInWithPopup(auth, provider);
+      return popup.catch((error) => {
+        if (
+          error?.code === 'auth/popup-blocked'
+          || error?.code === 'auth/operation-not-supported-in-this-environment'
+        ) {
+          return signInWithRedirect(auth, provider);
+        }
+        throw error;
+      });
     },
     logout: () => auth ? signOut(auth) : Promise.resolve()
-  }), [user, loading]);
+  }), [user, loading, redirectError]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

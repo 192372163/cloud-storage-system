@@ -276,6 +276,7 @@ The React 18 + Vite client lives in `src/` and uses the Firebase **web** SDK for
 
 1. In Firebase Console, enable **Authentication → Sign-in method → Email/Password** and **Google**. Under **Project settings → General → Your apps**, register a Web app and copy its Firebase client configuration.
 2. Copy `.env.example` to `.env` (keep the service-account JSON out of the frontend). The Vite configuration reuses `FIREBASE_WEB_API_KEY` and `FIREBASE_PROJECT_ID` for local auth setup; set explicit `VITE_FIREBASE_*` values from the Firebase web app config to override them.
+3. For Google sign-in, add every deployed frontend domain (including `*.vercel.app` or the custom domain) to **Firebase Authentication → Settings → Authorized domains**. Add the Vercel domain to the Google provider's OAuth authorized redirect configuration if your deployment requires it. The app uses popup sign-in in a normal browser and automatically falls back to Firebase redirect sign-in when it is embedded in an iframe or popups are blocked.
 3. By default, Vite proxies `/api` requests to `http://localhost:${PORT}` (or port `3000` when unset), so local frontend requests are same-origin. Set `VITE_API_BASE_URL` to an absolute backend URL only when you want to bypass that proxy; in that case, configure backend `CORS_ORIGIN` to allow the frontend origin. `VITE_BACKEND_ORIGIN` changes the proxy target when the backend runs on a different host.
 4. Start the API and frontend together:
 
