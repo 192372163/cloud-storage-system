@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Copy, Mail, MonitorUp, ScreenShare, ShieldCheck, StopCircle, Tv2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Copy, Mail, MonitorUp, ScreenShare, ShieldCheck, StopCircle, Tv2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import {
@@ -290,17 +291,27 @@ export default function ScreenSharePage() {
     <div className="page-heading">
       <div>
         <h1>Screen Share</h1>
-        <p>Share your screen live with another device using a one-time pairing code.</p>
+        <p>Choose whether to share your screen or connect to someone else’s.</p>
       </div>
     </div>
-    {!session ? <div className="screen-share-card">
-      <span className="screen-share-icon"><MonitorUp size={25} /></span>
-      <h2>Show your screen on another device</h2>
-      <p>Start sharing, choose a screen or window in your browser, then enter the pairing code on the device that should watch.</p>
-      <button type="button" className="btn-primary mt-5" onClick={startSharing} disabled={busy}>
-        <ScreenShare size={16} /> {busy ? 'Starting…' : 'Start screen share'}
-      </button>
-      <div className="screen-share-note"><ShieldCheck size={16} /><span>Your browser asks you to choose what to share. You can stop sharing at any time.</span></div>
+    {!session ? <div className="screen-share-choice-grid">
+      <article className="screen-share-choice">
+        <span className="screen-share-icon"><MonitorUp size={25} /></span>
+        <h2>Share your screen</h2>
+        <p>Start a live share and invite someone to watch with an email link or an 8-digit pairing code.</p>
+        <button type="button" className="btn-primary mt-5" onClick={startSharing} disabled={busy}>
+          <ScreenShare size={16} /> {busy ? 'Starting…' : 'Start screen share'}
+        </button>
+        <div className="screen-share-note"><ShieldCheck size={16} /><span>Your browser asks you to choose what to share. You can stop sharing at any time.</span></div>
+      </article>
+      <article className="screen-share-choice">
+        <span className="screen-share-icon"><Tv2 size={25} /></span>
+        <h2>Connect to a screen</h2>
+        <p>Enter the pairing code from the sharer, or open the invitation link they sent to your email.</p>
+        <Link to="/watch" className="btn-secondary mt-5">
+          Connect to a screen <ArrowRight size={16} />
+        </Link>
+      </article>
     </div> : <div className="screen-share-grid">
       <div className="screen-share-card">
         <span className="screen-share-icon"><Tv2 size={24} /></span>
@@ -521,7 +532,7 @@ export function ScreenShareViewerPage() {
 
   return <main className="watch-screen-page">
     <section className="watch-screen-card">
-      <div className="flex items-center gap-3"><span className="screen-share-icon"><Tv2 size={23} /></span><div><h1>Watch a screen</h1><p>Enter the pairing code shown by the person sharing.</p></div></div>
+      <div className="flex items-center gap-3"><span className="screen-share-icon"><Tv2 size={23} /></span><div><h1>Watch a screen</h1><p>Enter the pairing code or open an invitation link received by email.</p></div></div>
       {!pair ? <form className="mt-6" onSubmit={join}>
         <label className="field-label">8-digit pairing code
           <input className="text-field mt-2 w-full text-center text-lg tracking-[0.35em]" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))} required />
