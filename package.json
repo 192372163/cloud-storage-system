@@ -12,6 +12,7 @@
     "dev": "node --watch server.js",
     "check": "node --check app.js && node --check server.js",
     "test": "node --test",
+    "build": "npm run build:web",
     "dev:app": "node scripts/dev-app.js",
     "dev:web": "vite",
     "build:web": "vite build",
