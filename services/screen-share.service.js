@@ -1,0 +1,179 @@
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { config } from '../config/env.js';
+import AppError from '../utils/AppError.js';
+import { COLLECTIONS, database, documentData, Timestamp } from './firestore.service.js';
+
+const SESSION_LIFETIME_MS = 15 * 60 * 1000;
+
+function hash(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function sessionReference(sessionId) {
+  return database().collection(COLLECTIONS.SCREEN_SHARES).doc(sessionId);
+}
+
+function iceServersFor(sessionId) {
+  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+  if (!config.turnUrls.length && !config.turnSharedSecret) return iceServers;
+  if (!config.turnUrls.length || !config.turnSharedSecret) {
+    throw new AppError('Configure both TURN_URLS and TURN_SHARED_SECRET to enable TURN', 503, 'TURN_NOT_CONFIGURED');
+  }
+  const username = `${Math.floor(Date.now() / 1000) + 20 * 60}:${sessionId}`;
+  const credential = createHmac('sha1', config.turnSharedSecret).update(username).digest('base64');
+  iceServers.push({ urls: config.turnUrls, username, credential });
+  return iceServers;
+}
+
+function assertActive(session) {
+  if (
+    session.status === 'ended'
+    || !session.expiresAt
+    || new Date(session.expiresAt) <= new Date()
+  ) {
+    throw new AppError('This screen share has ended or expired', 410, 'SCREEN_SHARE_ENDED');
+  }
+}
+
+async function getSession(sessionId) {
+  const snapshot = await sessionReference(sessionId).get();
+  if (!snapshot.exists) throw new AppError('Screen share not found', 404, 'SCREEN_SHARE_NOT_FOUND');
+  const session = documentData(snapshot);
+  assertActive(session);
+  return { ref: snapshot.ref, session };
+}
+
+function verifyViewerToken(session, token) {
+  if (!token || !session.viewerTokenHash) {
+    throw new AppError('Pair with the screen share code first', 401, 'SCREEN_SHARE_UNPAIRED');
+  }
+  const expected = Buffer.from(session.viewerTokenHash, 'hex');
+  const actual = Buffer.from(hash(token), 'hex');
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    throw new AppError('Screen share access token is invalid', 401, 'SCREEN_SHARE_UNPAIRED');
+  }
+}
+
+export async function createScreenShare(ownerId) {
+  const db = database();
+  let code;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    code = String(randomInt(10_000_000, 100_000_000));
+    const existing = await db.collection(COLLECTIONS.SCREEN_SHARES)
+      .where('pairCodeHash', '==', hash(code))
+      .limit(1)
+      .get();
+    if (existing.empty) break;
+    code = null;
+  }
+  if (!code) throw new AppError('Could not create a pairing code. Please try again.', 503, 'SCREEN_SHARE_UNAVAILABLE');
+
+  const sessionId = randomBytes(16).toString('hex');
+  const iceServers = iceServersFor(sessionId);
+  const createdAt = Timestamp.now();
+  const expiresAt = Timestamp.fromDate(new Date(Date.now() + SESSION_LIFETIME_MS));
+  await sessionReference(sessionId).create({
+    ownerId,
+    pairCodeHash: hash(code),
+    viewerTokenHash: null,
+    status: 'waiting',
+    sequence: 0,
+    createdAt,
+    expiresAt
+  });
+  return { sessionId, code, expiresAt: expiresAt.toDate(), iceServers };
+}
+
+export async function pairScreenShare(code) {
+  const db = database();
+  const matches = await db.collection(COLLECTIONS.SCREEN_SHARES)
+    .where('pairCodeHash', '==', hash(code))
+    .limit(1)
+    .get();
+  if (matches.empty) throw new AppError('That pairing code is invalid or expired', 404, 'SCREEN_SHARE_CODE_INVALID');
+
+  const ref = matches.docs[0].ref;
+  const iceServers = iceServersFor(ref.id);
+  const viewerToken = randomBytes(32).toString('hex');
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) throw new AppError('Screen share not found', 404, 'SCREEN_SHARE_NOT_FOUND');
+    const session = documentData(snapshot);
+    assertActive(session);
+    if (session.status !== 'waiting' || session.viewerTokenHash) {
+      throw new AppError('This screen share already has a viewer', 409, 'SCREEN_SHARE_ALREADY_PAIRED');
+    }
+    transaction.update(ref, {
+      status: 'paired',
+      viewerTokenHash: hash(viewerToken),
+      pairedAt: Timestamp.now()
+    });
+  });
+  return { sessionId: ref.id, viewerToken, iceServers };
+}
+
+async function requireOwner(sessionId, ownerId) {
+  const result = await getSession(sessionId);
+  if (result.session.ownerId !== ownerId) {
+    throw new AppError('You do not own this screen share', 403, 'FORBIDDEN');
+  }
+  return result;
+}
+
+async function requireViewer(sessionId, viewerToken) {
+  const result = await getSession(sessionId);
+  verifyViewerToken(result.session, viewerToken);
+  return result;
+}
+
+async function publishSignal(ref, sender, type, payload) {
+  await database().runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) throw new AppError('Screen share not found', 404, 'SCREEN_SHARE_NOT_FOUND');
+    const session = documentData(snapshot);
+    assertActive(session);
+    const sequence = (session.sequence || 0) + 1;
+    const signalRef = ref.collection('signals').doc(String(sequence).padStart(10, '0'));
+    transaction.create(signalRef, { sequence, sender, type, payload, createdAt: Timestamp.now() });
+    transaction.update(ref, { sequence });
+  });
+}
+
+export async function sendOwnerSignal(sessionId, ownerId, type, payload) {
+  const { ref } = await requireOwner(sessionId, ownerId);
+  await publishSignal(ref, 'owner', type, payload);
+}
+
+export async function sendViewerSignal(sessionId, viewerToken, type, payload) {
+  const { ref } = await requireViewer(sessionId, viewerToken);
+  await publishSignal(ref, 'viewer', type, payload);
+}
+
+async function listSignals(sessionId, after, sender, authorize) {
+  const { ref, session } = await authorize(sessionId);
+  const snapshots = await ref.collection('signals')
+    .where('sequence', '>', after)
+    .orderBy('sequence')
+    .limit(100)
+    .get();
+  const signals = snapshots.docs.map(documentData);
+  return {
+    status: session.status,
+    events: signals.filter((signal) => signal.sender === sender)
+      .map(({ sequence, type, payload }) => ({ sequence, type, payload })),
+    nextSequence: signals.at(-1)?.sequence || after
+  };
+}
+
+export async function getOwnerSignals(sessionId, ownerId, after) {
+  return listSignals(sessionId, after, 'viewer', (id) => requireOwner(id, ownerId));
+}
+
+export async function getViewerSignals(sessionId, viewerToken, after) {
+  return listSignals(sessionId, after, 'owner', (id) => requireViewer(id, viewerToken));
+}
+
+export async function endScreenShare(sessionId, ownerId) {
+  const { ref } = await requireOwner(sessionId, ownerId);
+  await ref.update({ status: 'ended', endedAt: Timestamp.now() });
+}

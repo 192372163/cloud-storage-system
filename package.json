@@ -1,0 +1,53 @@
+{
+  "name": "cloud-storage-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A production-style cloud storage REST API",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "check": "node --check app.js && node --check server.js",
+    "test": "node --test",
+    "dev:app": "node scripts/dev-app.js",
+    "dev:web": "vite",
+    "build:web": "vite build",
+    "preview:web": "vite preview"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.62.7",
+    "axios": "^1.7.9",
+    "cloudinary": "^2.5.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "firebase": "^11.1.0",
+    "firebase-admin": "^13.0.2",
+    "helmet": "^8.0.0",
+    "joi": "^17.13.3",
+    "lucide-react": "^0.468.0",
+    "morgan": "^1.10.0",
+    "multer": "^2.0.2",
+    "nodemailer": "^7.0.13",
+    "pdfjs-dist": "4.2.67",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-dropzone": "^14.3.5",
+    "react-hot-toast": "^2.4.1",
+    "react-router-dom": "^6.28.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "vite": "^6.0.5"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  }
+}

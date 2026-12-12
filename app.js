@@ -1,0 +1,43 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
+import { config } from './config/env.js';
+import apiRoutes from './routes/index.js';
+import { errorHandler, notFound } from './middleware/errorHandler.js';
+
+const app = express();
+const origins = config.corsOrigin === '*'
+  ? '*'
+  : config.corsOrigin.split(',').map((origin) => origin.trim());
+
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      connectSrc: ["'self'", 'stun:', 'turn:', 'turns:']
+    }
+  }
+}));
+app.use(cors({ origin: origins, credentials: origins !== '*' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(morgan(config.nodeEnv === 'production' ? 'combined' : 'dev'));
+app.get('/health', (req, res) => res.json({ success: true, message: 'Service is healthy', data: null }));
+app.use('/api/v1', rateLimit({
+  windowMs: 60 * 1000,
+  limit: 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  handler: (req, res) => res.status(429).json({
+    success: false,
+    message: 'Too many requests',
+    data: null,
+    error: { code: 'RATE_LIMITED' }
+  })
+}), apiRoutes);
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;

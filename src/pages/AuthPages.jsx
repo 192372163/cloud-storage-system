@@ -1,0 +1,111 @@
+import { useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Cloud, Eye, EyeOff, FileText, Folder, Image, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { getErrorMessage } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { firebaseConfigured } from '../firebase';
+
+export function AuthPage({ mode }) {
+  const registerMode = mode === 'register';
+  const { user, loading, signIn, register, sendVerificationEmail, signInWithGoogle } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const returnTo = location.state?.from?.pathname || '/drive';
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  if (loading) return <AuthLoading />;
+  if (user) return <Navigate to={returnTo} replace />;
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      if (registerMode) {
+        const credential = await register(name.trim(), email.trim(), password);
+        if (returnTo.startsWith('/invite/')) await sendVerificationEmail(credential.user);
+      }
+      else await signIn(email.trim(), password);
+      navigate(returnTo, { replace: true });
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const google = async () => {
+    setBusy(true);
+    try {
+      await signInWithGoogle();
+      navigate(returnTo, { replace: true });
+    } catch (error) {
+      if (error.code !== 'auth/popup-closed-by-user') toast.error(getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="auth-page">
+      <div className="auth-art">
+        <div className="auth-brand"><span className="brand-mark brand-mark-light"><Cloud size={21} fill="currentColor" /></span><span>cloud<span>space</span></span></div>
+        <div className="auth-art-copy">
+          <span className="eyebrow text-blue-200">A calmer place for your files</span>
+          <h1>Everything you need.<br /><span>Right where you left it.</span></h1>
+          <p>Keep your important work close, organized, and ready to share — wherever the day takes you.</p>
+          <div className="auth-preview" aria-hidden="true">
+            <div className="auth-preview-head">
+              <span><i /><i /><i /></span>
+              <b>My workspace</b>
+              <span className="auth-preview-avatar">AM</span>
+            </div>
+            <div className="auth-preview-body">
+              <div className="auth-preview-sidebar">
+                <span className="active" />
+                <span />
+                <span />
+              </div>
+              <div className="auth-preview-files">
+                <div className="auth-preview-folder"><Folder size={18} fill="currentColor" /><span><b>Brand assets</b><small>24 files</small></span></div>
+                <div className="auth-preview-folder"><Image size={17} /><span><b>Inspiration</b><small>18 files</small></span></div>
+                <div className="auth-preview-document"><FileText size={18} /><span><b>Project brief.pdf</b><small>2.4 MB</small></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="auth-trust"><ShieldCheck size={15} /><span>Private, secure, and always yours</span></div>
+      </div>
+      <div className="auth-form-side">
+        <div className="auth-form-wrap">
+          <span className="eyebrow text-brand-600">{registerMode ? 'Get started for free' : 'Welcome back'}</span>
+          <h2>{registerMode ? 'Create your account' : 'Sign in to Cloudspace'}</h2>
+          <p className="auth-subtitle">{registerMode ? 'Your files deserve a home that feels like yours.' : 'Pick up right where you left off.'}</p>
+          {!firebaseConfigured && <div className="config-notice" role="status">Firebase isn’t configured yet. Add your Firebase web app values to the <code>VITE_FIREBASE_*</code> settings in <code>.env</code>, then restart Vite.</div>}
+          <button type="button" className="google-button" onClick={google} disabled={busy || !firebaseConfigured}><GoogleGlyph /> Continue with Google</button>
+          <div className="auth-divider"><span>or continue with email</span></div>
+          <form onSubmit={submit} className="space-y-4">
+            {registerMode && <label className="field-label">Full name<span className="input-wrap"><UserRound size={17} /><input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Alex Morgan" required maxLength={100} /></span></label>}
+            <label className="field-label">Email address<span className="input-wrap"><Mail size={17} /><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required /></span></label>
+            <label className="field-label">Password<span className="input-wrap"><LockKeyhole size={17} /><input type={showPassword ? 'text' : 'password'} autoComplete={registerMode ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 6 characters" minLength={6} required /><button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label>
+            <button type="submit" className="btn-primary w-full justify-center py-3" disabled={busy || !firebaseConfigured}>{busy ? 'Please wait…' : registerMode ? 'Create account' : 'Sign in'}</button>
+          </form>
+          <p className="mt-6 text-center text-sm text-slate-500">{registerMode ? 'Already have an account?' : 'New to Cloudspace?'}{' '}<Link className="font-semibold text-brand-600 hover:text-brand-700" to={registerMode ? '/login' : '/register'} state={location.state}>{registerMode ? 'Sign in' : 'Create an account'}</Link></p>
+          <p className="mt-8 text-center text-[11px] leading-5 text-slate-400">By continuing, you agree to keep your account details secure.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AuthLoading() {
+  return <div className="grid min-h-screen place-items-center"><span className="spinner" /></div>;
+}
+
+function GoogleGlyph() {
+  return <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" /><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94a11.05 11.05 0 0 1-4.8 7.24l7.73 5.99c4.51-4.17 7.11-10.31 7.11-17.7Z" /><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.97 23.97 0 0 0 0 21.56l7.98-6.19Z" /><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-5.99c-2.15 1.45-4.92 2.3-8.17 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" /></svg>;
+}
