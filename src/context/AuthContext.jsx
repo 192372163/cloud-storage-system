@@ -29,6 +29,9 @@ export function AuthProvider({ children }) {
     }
     let active = true;
     getRedirectResult(auth)
+      .then((credential) => {
+        if (active && credential?.user) setUser(credential.user);
+      })
       .catch((error) => {
         if (active) setRedirectError(getAuthErrorMessage(error));
       })
@@ -81,7 +84,10 @@ export function AuthProvider({ children }) {
         return signInWithRedirect(auth, provider);
       }
 
-      const popup = signInWithPopup(auth, provider);
+      const popup = signInWithPopup(auth, provider).then((credential) => {
+        setUser(credential.user);
+        return credential;
+      });
       return popup.catch((error) => {
         if (
           error?.code === 'auth/popup-blocked'

@@ -274,6 +274,17 @@ server.js
 
 The React 18 + Vite client lives in `src/` and uses the Firebase **web** SDK for email/password and Google authentication. The REST API remains the backend described above.
 
+### Deploying the frontend to Vercel
+
+Import the repository into Vercel with the repository root as the project root. The included `vercel.json` builds the Vite frontend into `dist` and serves client-side routes through `index.html`.
+
+Add these values in **Vercel → Project → Settings → Environment Variables** before deploying:
+
+- `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID` from the Firebase web app.
+- `VITE_API_BASE_URL` set to the absolute API base URL, for example `https://your-api-host.example/api/v1`.
+
+The Vercel deployment serves the frontend only; it does not run `server.js`. Deploy the Express API separately, set its `CORS_ORIGIN` to the Vercel site origin, and make sure its Firebase Admin and Cloudinary environment variables are configured. Leaving `VITE_API_BASE_URL` as `/api/v1` sends API requests to the frontend deployment, where there is no API server. Add the deployed Vercel domain to Firebase Authentication's authorized domains. Redeploy after changing environment variables because Vite embeds them during the build.
+
 1. In Firebase Console, enable **Authentication → Sign-in method → Email/Password** and **Google**. Under **Project settings → General → Your apps**, register a Web app and copy its Firebase client configuration.
 2. Copy `.env.example` to `.env` (keep the service-account JSON out of the frontend). The Vite configuration reuses `FIREBASE_WEB_API_KEY` and `FIREBASE_PROJECT_ID` for local auth setup; set explicit `VITE_FIREBASE_*` values from the Firebase web app config to override them.
 3. For Google sign-in, add every deployed frontend domain (including `*.vercel.app` or the custom domain) to **Firebase Authentication → Settings → Authorized domains**. Add the Vercel domain to the Google provider's OAuth authorized redirect configuration if your deployment requires it. The app uses popup sign-in in a normal browser and automatically falls back to Firebase redirect sign-in when it is embedded in an iframe or popups are blocked.
