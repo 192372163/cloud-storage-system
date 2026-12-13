@@ -5,14 +5,13 @@ import {
   onAuthStateChanged,
   sendEmailVerification,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
   signOut,
   updateProfile
 } from 'firebase/auth';
 import { auth, firebaseConfigured } from '../firebase';
-import { isEmbeddedFrame, getAuthErrorMessage, storeAuthReturnTo } from '../utils/auth';
+import { getAuthErrorMessage, storeAuthReturnTo } from '../utils/auth';
 
 const AuthContext = createContext(null);
 const configurationMessage = 'Add your Firebase web app values to the VITE_FIREBASE_* settings in .env, then restart Vite.';
@@ -79,24 +78,7 @@ export function AuthProvider({ children }) {
       storeAuthReturnTo(returnTo);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-
-      if (isEmbeddedFrame()) {
-        return signInWithRedirect(auth, provider);
-      }
-
-      const popup = signInWithPopup(auth, provider).then((credential) => {
-        setUser(credential.user);
-        return credential;
-      });
-      return popup.catch((error) => {
-        if (
-          error?.code === 'auth/popup-blocked'
-          || error?.code === 'auth/operation-not-supported-in-this-environment'
-        ) {
-          return signInWithRedirect(auth, provider);
-        }
-        throw error;
-      });
+      return signInWithRedirect(auth, provider);
     },
     logout: () => auth ? signOut(auth) : Promise.resolve()
   }), [user, loading, redirectError]);

@@ -52,8 +52,7 @@ export function AuthPage({ mode }) {
   const google = async () => {
     setBusy(true);
     try {
-      const credential = await signInWithGoogle(returnTo);
-      if (credential?.user) navigate(returnTo, { replace: true });
+      await signInWithGoogle(returnTo);
     } catch (error) {
       toast.error(getAuthErrorMessage(error));
     } finally {
@@ -97,7 +96,7 @@ export function AuthPage({ mode }) {
           <h2>{registerMode ? 'Create your account' : 'Sign in to Cloudspace'}</h2>
           <p className="auth-subtitle">{registerMode ? 'Your files deserve a home that feels like yours.' : 'Pick up right where you left off.'}</p>
           {!firebaseConfigured && <div className="config-notice" role="status">Firebase isn’t configured yet. Add your Firebase web app values to the <code>VITE_FIREBASE_*</code> settings in <code>.env</code>, then restart Vite.</div>}
-          <button type="button" className="google-button" onClick={google} disabled={busy || !firebaseConfigured}><GoogleGlyph /> Continue with Google</button>
+          <button type="button" className="google-button" onClick={google} disabled={busy || !firebaseConfigured}><GoogleGlyph /> {busy ? 'Redirecting to Google…' : 'Continue with Google'}</button>
           <div className="auth-divider"><span>or continue with email</span></div>
           <form onSubmit={submit} className="space-y-4">
             {registerMode && <label className="field-label">Full name<span className="input-wrap"><UserRound size={17} /><input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Alex Morgan" required maxLength={100} /></span></label>}
