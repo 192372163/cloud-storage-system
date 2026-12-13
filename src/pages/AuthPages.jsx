@@ -49,13 +49,16 @@ export function AuthPage({ mode }) {
     }
   };
 
-  const google = () => {
+  const google = async () => {
     setBusy(true);
-    const result = signInWithGoogle(returnTo);
-    result?.catch((error) => {
+    try {
+      const credential = await signInWithGoogle(returnTo);
+      if (credential?.user) navigate(returnTo, { replace: true });
+    } catch (error) {
       toast.error(getAuthErrorMessage(error));
+    } finally {
       setBusy(false);
-    });
+    }
   };
 
   return (
