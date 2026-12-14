@@ -4,7 +4,7 @@ import { ArrowRight, Copy, Mail, MonitorUp, ScreenShare, ShieldCheck, StopCircle
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import {
-  createScreenShare, endScreenShare, getOwnerSignals, pairScreenShare,
+  createScreenShare, endScreenShare, getOwnerSignals, pairScreenShare, inviteViewer,
   getViewerSignals, sendOwnerSignal, sendViewerSignal
 } from '../api/screenShares';
 
@@ -56,6 +56,18 @@ export default function ScreenSharePage() {
   const [status, setStatus] = useState('idle');
   const [busy, setBusy] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState('');
+  const [paused, setPaused] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [paired, setPaired] = useState(false);
+  const [remaining, setRemaining] = useState(0);
+  const [delivery, setDelivery] = useState('');
+  const viewerUrl = session ? window.location.origin + '/watch#code=' + session.code : '';
+  const togglePause = () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    setPaused(!track.enabled);
+  };
   const [connectionError, setConnectionError] = useState('');
   const previewRef = useRef(null);
   const previewWrapRef = useRef(null);
@@ -82,6 +94,10 @@ export default function ScreenSharePage() {
     publishedOffer.current = false;
     setViewerCursor(null);
     setSession(null);
+    setPaused(false);
+    setPaired(false);
+    setDelivery('');
+    setRecipientEmail('');
     setStatus('idle');
     if (activeSession) {
       try {
@@ -104,6 +120,9 @@ export default function ScreenSharePage() {
       streamRef.current = stream;
       if (previewRef.current) previewRef.current.srcObject = stream;
       createdSession = await createScreenShare();
+      if (stream.getVideoTracks()[0].readyState === 'ended' || !previewAvailable.current) {
+        throw new Error('Screen capture stopped before pairing.');
+      }
       sessionRef.current = createdSession;
       const peer = new RTCPeerConnection({ iceServers: createdSession.iceServers });
       peerRef.current = peer;
@@ -158,6 +177,7 @@ export default function ScreenSharePage() {
       for (const candidate of pendingLocalCandidates.current.splice(0)) {
         await sendOwnerSignal(createdSession.sessionId, 'candidate', candidate);
       }
+      setRemaining(Math.max(0, Math.ceil((Date.parse(createdSession.expiresAt) - Date.now()) / 1000)));
       setSession(createdSession);
       setConnectionError('');
       setStatus('waiting');
@@ -189,16 +209,30 @@ export default function ScreenSharePage() {
     if (!session) return undefined;
     let active = true;
     let timer;
-    const connectionTimer = window.setTimeout(() => {
-      if (peerRef.current?.connectionState !== 'connected') {
-        setStatus('failed');
-        setConnectionError(NETWORK_HELP);
+    let connectionTimer;
+    const clock = window.setInterval(() => {
+      const left = Math.ceil((Date.parse(session.expiresAt) - Date.now()) / 1000);
+      setRemaining(Math.max(0, left));
+      if (left <= 0) {
+        window.clearInterval(clock);
+        toast('Screen sharing session expired');
+        stopSharing();
       }
-    }, 30_000);
+    }, 1000);
     let cursor = 0;
     const poll = async () => {
       try {
         const result = await getOwnerSignals(session.sessionId, cursor);
+        if (!active) return;
+        if (result.status === 'paired' && !connectionTimer) {
+          setPaired(true);
+          connectionTimer = window.setTimeout(() => {
+            if (peerRef.current?.connectionState !== 'connected') {
+              setStatus('failed');
+              setConnectionError(NETWORK_HELP);
+            }
+          }, 30_000);
+        }
         cursor = result.nextSequence;
         for (const event of result.events) {
           const peer = peerRef.current;
@@ -226,6 +260,7 @@ export default function ScreenSharePage() {
     return () => {
       active = false;
       window.clearTimeout(timer);
+      window.clearInterval(clock);
       window.clearTimeout(connectionTimer);
     };
   }, [session]);
@@ -253,13 +288,18 @@ export default function ScreenSharePage() {
     };
   }, [session]);
 
-  useEffect(() => () => {
-    peerRef.current?.close();
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    const activeSession = sessionRef.current;
-    if (activeSession) endScreenShare(activeSession.sessionId).catch((error) => {
-      console.error('Could not end the screen-share session:', error);
-    });
+  const previewAvailable = useRef(true);
+  useEffect(() => {
+    previewAvailable.current = true;
+    return () => {
+      previewAvailable.current = false;
+      peerRef.current?.close();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      const activeSession = sessionRef.current;
+      if (activeSession) endScreenShare(activeSession.sessionId).catch((error) => {
+        console.error('Could not end the screen-share session:', error);
+      });
+    };
   }, []);
 
   const copyCode = async () => {
@@ -271,18 +311,27 @@ export default function ScreenSharePage() {
     }
   };
 
-  const emailPairingDetails = (event) => {
+  const emailPairingDetails = async (event) => {
     event.preventDefault();
-    const viewerUrl = localOnlyOrigin
-      ? `http://<HOST-PC-LAN-IP>:5173/watch?code=${encodeURIComponent(session.code)}`
-      : `${window.location.origin}/watch?code=${encodeURIComponent(session.code)}`;
-    const subject = encodeURIComponent('Join my Cloudspace screen share');
-    const instructions = localOnlyOrigin
-      ? `On the same Wi-Fi as my PC, open ${viewerUrl}. Replace HOST-PC-LAN-IP with my PC's Wi-Fi IPv4 address (shown by running ipconfig on the PC). The code is prefilled and expires in 15 minutes.`
-      : `Open ${viewerUrl} on your device. The code is prefilled and expires in 15 minutes.`;
-    const body = encodeURIComponent(instructions);
-    window.location.href = `mailto:${encodeURIComponent(recipientEmail.trim())}?subject=${subject}&body=${body}`;
-    toast.success('Email draft opened. Review and send it to the other device.');
+    const email = recipientEmail.trim();
+    setSending(true);
+    setDelivery('');
+    try {
+      const result = await inviteViewer(session.sessionId, email, session.code);
+      if (sessionRef.current !== session) return;
+      if (result.emailSent) {
+        setDelivery('Invitation sent to ' + email);
+        setRecipientEmail('');
+      } else {
+        setDelivery('Automatic email is unavailable. Send the draft in your mail app or copy the link.');
+        const body = 'Join my screen share: ' + viewerUrl + '\nPairing code: ' + session.code;
+        window.location.href = 'mailto:' + encodeURIComponent(email) + '?subject=Cloudspace%20screen%20share&body=' + encodeURIComponent(body);
+      }
+    } catch (error) {
+      if (sessionRef.current === session) setDelivery(getErrorMessage(error));
+    } finally {
+      setSending(false);
+    }
   };
 
   const localOnlyOrigin = ['localhost', '127.0.0.1'].includes(window.location.hostname);
@@ -315,18 +364,24 @@ export default function ScreenSharePage() {
     </div> : <div className="screen-share-grid">
       <div className="screen-share-card">
         <span className="screen-share-icon"><Tv2 size={24} /></span>
-        <h2>{status === 'connected' ? 'Viewer connected' : status === 'failed' ? 'Connection failed' : 'Ready to pair'}</h2>
+        <h2>{paused ? 'Sharing paused' : status === 'connected' ? 'Viewer connected' : status === 'failed' ? 'Connection failed' : paired ? 'Connecting viewer…' : 'Ready to pair'}</h2>
+        <p className="font-semibold tabular-nums">Session ends in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
+        {!paired && <>
         <p>On the other device, open <a className="font-semibold text-brand-600 underline" href="/watch">Watch a screen</a>, then enter this code:</p>
         <div className="pair-code"><span>{session.code}</span><button type="button" className="icon-button" aria-label="Copy pairing code" onClick={copyCode}><Copy size={17} /></button></div>
-        <p className="screen-share-hint">The code works once and expires in 15 minutes. Keep this page open while sharing. Both devices must be able to access this app; remote use requires a public HTTPS deployment.</p>
+        <button type="button" className="btn-secondary mt-3" onClick={() => copyText(viewerUrl).then(() => toast.success('Invitation link copied')).catch(() => toast.error('Copy the pairing code instead'))}><Copy size={15}/> Copy invitation link</button>
+        <p className="screen-share-hint">One viewer only. Anyone with this code or link can join. Share it privately and keep this page open.</p>
+        </>}
         <p className="screen-share-hint">The viewer can point at content with a visual cursor shown here. It cannot click, select files, or control your computer.</p>
         {!hasTurnRelay(session.iceServers) && <p className="mt-2 text-xs leading-5 text-amber-700">No TURN relay is configured. Different networks may block the direct video connection.</p>}
         {connectionError && <p className="mt-3 text-xs leading-5 text-rose-600" role="alert">{connectionError}</p>}
-        <form className="mt-4 flex w-full flex-wrap gap-2" onSubmit={emailPairingDetails}>
+        {!paired && <><form className="mt-4 flex w-full flex-wrap gap-2" onSubmit={emailPairingDetails}>
           <input type="email" className="text-field min-w-0 flex-1" value={recipientEmail} onChange={(event) => setRecipientEmail(event.target.value)} placeholder="Other device’s email address" aria-label="Other device email address" required />
-          <button type="submit" className="btn-secondary"><Mail size={15} /> Email code</button>
+          <button type="submit" disabled={sending} className="btn-secondary"><Mail size={15} /> {sending ? 'Sending…' : 'Send invitation'}</button>
         </form>
-        {localOnlyOrigin && <p className="mt-3 text-xs leading-5 text-amber-700">For another device on the same Wi-Fi, open the email link after replacing HOST-PC-LAN-IP with this PC’s Wi-Fi IPv4 address (run ipconfig on this PC). For devices outside your network, deploy the app to a public HTTPS address and configure TURN.</p>}
+        {delivery && <p role="status" className="mt-2 text-sm">{delivery}</p>}
+        {localOnlyOrigin && <p className="mt-3 text-xs text-amber-700">Localhost links only work on this computer. Use the public website to invite another device.</p>}</>}
+        <button type="button" className="btn-secondary mt-5 mr-2" onClick={togglePause}>{paused ? 'Resume sharing' : 'Pause video'}</button>
         <button type="button" className="btn-danger mt-5" onClick={stopSharing}><StopCircle size={16} /> Stop sharing</button>
       </div>
       <div className="screen-share-preview" ref={previewWrapRef}>
@@ -334,7 +389,7 @@ export default function ScreenSharePage() {
         <div ref={cursorLayerRef} className="screen-share-cursor-layer" aria-hidden="true">
           {viewerCursor && <span className="screen-share-cursor" style={{ left: `${viewerCursor.x * 100}%`, top: `${viewerCursor.y * 100}%` }}>Viewer</span>}
         </div>
-        <span>{status === 'connected' ? 'Live to another device' : 'Your screen preview'}</span>
+        <span>{paused ? 'Paused · viewer sees a black screen' : status === 'connected' ? 'Live to another device' : 'Your screen preview'}</span>
       </div>
     </div>}
   </section>;
@@ -342,16 +397,10 @@ export default function ScreenSharePage() {
 
 export function ScreenShareViewerPage() {
   const [code, setCode] = useState(() => {
-    const invitationCode = new URLSearchParams(window.location.search).get('code') || '';
+    const invitationCode = new URLSearchParams(window.location.hash.slice(1)).get('code') || new URLSearchParams(window.location.search).get('code') || '';
     return /^\d{8}$/.test(invitationCode) ? invitationCode : '';
   });
-  const [pair, setPair] = useState(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem('cloudspace-screen-share-viewer') || 'null');
-    } catch {
-      return null;
-    }
-  });
+  const [pair, setPair] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('waiting');
   const [error, setError] = useState('');
@@ -373,7 +422,7 @@ export function ScreenShareViewerPage() {
     setError('');
     try {
       const joined = await pairScreenShare(code.trim());
-      sessionStorage.setItem('cloudspace-screen-share-viewer', JSON.stringify(joined));
+      window.history.replaceState(window.history.state, '', window.location.pathname);
       setPair(joined);
       setStatus('waiting');
       setCode('');
@@ -395,7 +444,6 @@ export function ScreenShareViewerPage() {
     pendingLocalCandidates.current = [];
     pendingRemoteCandidates.current = [];
     publishedAnswer.current = false;
-    sessionStorage.removeItem('cloudspace-screen-share-viewer');
     setPair(null);
     setStatus('waiting');
     setError('');
@@ -424,7 +472,6 @@ export function ScreenShareViewerPage() {
     };
     peer.ontrack = (event) => {
       if (videoRef.current) videoRef.current.srcObject = event.streams[0];
-      setStatus('connected');
     };
     peer.onconnectionstatechange = () => {
       if (peer.connectionState === 'connected') {
@@ -472,6 +519,8 @@ export function ScreenShareViewerPage() {
         }
       } catch (cause) {
         if (active) {
+          window.clearTimeout(connectionTimer);
+          peer.close();
           setError(getErrorMessage(cause));
           setStatus('error');
           return;
@@ -547,7 +596,7 @@ export function ScreenShareViewerPage() {
           onPointerLeave={handlePointerLeave}
           aria-label="Shared screen. Move the pointer here to point something out to the sharer."
         >
-          <video ref={videoRef} autoPlay playsInline controls />
+          <video ref={videoRef} autoPlay muted playsInline controls />
           <div ref={cursorLayerRef} className="screen-share-cursor-layer" aria-hidden="true">
             {cursorPosition && <span className="screen-share-cursor screen-share-cursor-local" style={{ left: `${cursorPosition.x * 100}%`, top: `${cursorPosition.y * 100}%` }}>You</span>}
           </div>

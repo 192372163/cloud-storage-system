@@ -519,21 +519,22 @@ function ShareDialog({ open, item, onClose }) {
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item?.id] });
-  const generateLink = async () => {
+  const generateLink = async (recipient) => {
     const result = await sharesApi.createPublicLink(
       resourceType,
       item.id,
-      expires ? new Date(`${expires}T23:59:59`).toISOString() : null
+      expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
+      recipient
     );
     const url = result.url;
     setLink(url);
     await queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item.id] });
-    return url;
+    return result;
   };
   const createLink = async () => {
     setBusy(true);
     try {
-      const url = await generateLink();
+      const { url } = await generateLink();
       await navigator.clipboard.writeText(url);
       toast.success('Public link copied');
     } catch (error) { toast.error(getErrorMessage(error)); }
@@ -543,12 +544,17 @@ function ShareDialog({ open, item, onClose }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const url = await generateLink();
+      const { url, emailSent } = await generateLink(emailLinkTo.trim());
+      if (emailSent) {
+        setEmailLinkTo('');
+        toast.success('View-only link sent');
+        return;
+      }
       const subject = encodeURIComponent(`${item.name} is shared with you`);
       const body = encodeURIComponent(`I shared "${item.name}" with you. Open this view-only link:\n\n${url}`);
-      window.location.href = `mailto:${emailLinkTo.trim()}?subject=${subject}&body=${body}`;
+      window.location.href = `mailto:${encodeURIComponent(emailLinkTo.trim())}?subject=${subject}&body=${body}`;
       setEmailLinkTo('');
-      toast.success('Email draft opened. Review and send it to share the link.');
+      toast('Automatic delivery unavailable. Send the draft or copy the link.');
     } catch (error) { toast.error(getErrorMessage(error)); }
     finally { setBusy(false); }
   };
@@ -602,7 +608,7 @@ function ShareDialog({ open, item, onClose }) {
           <input type="email" className="text-field min-w-0 flex-1" value={emailLinkTo} onChange={(event) => setEmailLinkTo(event.target.value)} placeholder="Recipient email address" required />
           <button type="submit" className="btn-secondary" disabled={busy}><Mail size={15} /> Email view-only link</button>
         </form>
-        <p className="mt-2 text-[10px] leading-4 text-slate-400">Opens your email app with a view-only link. Anyone with the link can view this {resourceType}.</p>
+        <p className="mt-2 text-xs leading-4 text-slate-500">Anyone with this link can view the {resourceType}. If automatic delivery is unavailable, send the draft from your email app.</p>
       </div>
       <div><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">People with access</h3>
         {shares.isLoading ? <div className="py-4 text-center text-xs text-slate-400">Loading access…</div> : shares.error ? <p className="text-xs text-rose-600">{getErrorMessage(shares.error)}</p> : (shares.data || []).length === 0 ? <p className="rounded-lg bg-slate-50 p-4 text-center text-xs text-slate-400">No one else has access yet.</p> :

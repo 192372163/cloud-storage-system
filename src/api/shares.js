@@ -4,8 +4,8 @@ export async function getShares(resourceType, resourceId) {
   return dataOf(await api.get(`/shares/${resourceType}/${resourceId}`));
 }
 
-export async function createPublicLink(resourceType, resourceId, expiresAt) {
-  return dataOf(await api.post(`/shares/${resourceType}/${resourceId}/public`, expiresAt ? { expiresAt } : {}));
+export async function createPublicLink(resourceType, resourceId, expiresAt, email) {
+  return dataOf(await api.post(`/shares/${resourceType}/${resourceId}/public`, { expiresAt, email }));
 }
 
 export async function shareWithUser(resourceType, resourceId, email, permission) {

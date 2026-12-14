@@ -34,6 +34,7 @@ export const searchSchema = Joi.object({
 });
 
 export const publicShareSchema = Joi.object({
+  email: Joi.string().trim().email().lowercase(),
   expiresAt: Joi.date().iso().greater('now').allow(null).default(null)
 });
 
@@ -73,6 +74,10 @@ const screenShareCandidate = Joi.object({
 
 export const pairScreenShareSchema = Joi.object({
   code: Joi.string().pattern(/^\d{8}$/).required()
+});
+
+export const screenInviteSchema = pairScreenShareSchema.keys({
+  email: Joi.string().trim().email().lowercase().required()
 });
 
 export const screenShareIdParamSchema = Joi.object({

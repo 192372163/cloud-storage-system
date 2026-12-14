@@ -10,7 +10,7 @@ import {
 import { getResource } from './access.service.js';
 import { publicFile } from './file.service.js';
 import { getFirebaseAuth } from '../config/firebase.js';
-import { isSmtpConfigured, sendShareEmail } from './email.service.js';
+import { emailConfigured, sendShareEmail } from './email.service.js';
 
 function isExpired(expiresAt) {
   if (!expiresAt) return false;
@@ -31,8 +31,8 @@ async function requireOwner(resourceType, resourceId, ownerId) {
   return resource;
 }
 
-export async function createPublicLink(resourceType, resourceId, ownerId, expiresAt) {
-  await requireOwner(resourceType, resourceId, ownerId);
+export async function createPublicLink(resourceType, resourceId, ownerId, expiresAt, email, inviterName) {
+  const resource = await requireOwner(resourceType, resourceId, ownerId);
   const expiry = expiresAt ? Timestamp.fromDate(new Date(expiresAt)) : null;
   const token = randomBytes(32).toString('hex');
   const now = Timestamp.now();
@@ -48,6 +48,16 @@ export async function createPublicLink(resourceType, resourceId, ownerId, expire
     updatedAt: now
   };
   const ref = await database().collection(COLLECTIONS.SHARES).add(share);
+  const url = publicShareUrl(share);
+  let emailSent = false;
+  if (email && emailConfigured()) {
+    try {
+      await sendShareEmail({ to: email, inviterName, resourceName: resource.name, permission: 'viewer', url });
+      emailSent = true;
+    } catch {
+      // Return the existing link for manual delivery instead of creating another one.
+    }
+  }
   return {
     share: {
       id: ref.id,
@@ -56,7 +66,7 @@ export async function createPublicLink(resourceType, resourceId, ownerId, expire
       createdAt: now.toDate(),
       updatedAt: now.toDate()
     },
-    url: publicShareUrl(share)
+    url, emailSent
   };
 }
 
@@ -133,7 +143,7 @@ export async function shareWithUser(resourceType, resourceId, ownerId, email, pe
   const url = token
     ? `${config.webAppUrl.replace(/\/$/, '')}/invite/${token}`
     : `${config.webAppUrl.replace(/\/$/, '')}/shared-with-me`;
-  const emailSent = isSmtpConfigured();
+  const emailSent = emailConfigured();
   if (emailSent) {
     try {
       await sendShareEmail({

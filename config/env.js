@@ -22,8 +22,9 @@ export const config = {
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean),
-  publicAppUrl: process.env.PUBLIC_APP_URL || 'http://localhost:3000',
-  webAppUrl: process.env.WEB_APP_URL || 'http://localhost:5173',
+  publicAppUrl: process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000',
+  webAppUrl: process.env.WEB_APP_URL || (process.env.RENDER_EXTERNAL_URL ? 'https://cloud-storage-system-one.vercel.app' : 'http://localhost:5173'),
+  resendApiKey: process.env.RESEND_API_KEY || '',
   fileEncryptionKey: process.env.FILE_ENCRYPTION_KEY || '',
   turnUrls: (process.env.TURN_URLS || '')
     .split(',')

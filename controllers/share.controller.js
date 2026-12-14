@@ -12,7 +12,9 @@ export const createPublicLink = asyncHandler(async (req, res) => {
     req.params.resourceType,
     req.params.resourceId,
     req.user.uid,
-    req.body.expiresAt
+    req.body.expiresAt,
+    req.body.email,
+    req.user.name
   );
   respond(res, 'Public share link created', result, 201);
 });

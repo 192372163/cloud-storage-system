@@ -38,7 +38,7 @@ The server initializes Firebase Admin before listening. `GET /health` is a liven
 
 ## Screen sharing between devices
 
-Start sharing from **Screen Share** and send the one-time pairing code or email draft to the viewer. On a local development setup, keep the sharing page open on the host PC and have the viewer use the host PC's Wi-Fi IPv4 address on port `5173` (for example, `http://192.168.1.20:5173/watch`). Both devices must be on the same Wi-Fi; the email draft includes a code-prefilled link placeholder. Keep `VITE_API_BASE_URL` set to `/api/v1` so the viewer uses the host PC's API through Vite's proxy, rather than trying to reach its own `localhost`. On Windows, find the IPv4 address by running `ipconfig` on the host PC. Allow Node.js through the host PC's firewall if prompted.
+Start **Screen Share** on the public HTTPS site. Send a one-time code, copy the private viewer link or enter one recipient email address. The viewer opens `/watch` and selects **Connect**. Pause sends black frames. Stop ends capture. A fresh session is required after leaving. For local development, use the host's LAN address on the viewer and enter the code manually. Localhost links only work on the host.
 
 For viewers outside the local network, deploy the app behind a public HTTPS URL and configure `TURN_URLS` and `TURN_SHARED_SECRET` on the API server. Screen sharing uses a one-time code that expires after 15 minutes; the viewer link only pre-fills the code and still requires the viewer to press **Connect**.
 
@@ -60,7 +60,8 @@ For viewers outside the local network, deploy the app behind a public HTTPS URL 
 | `ALLOWED_MIME_TYPES` | `*/*` | Comma-separated MIME allowlist; supports `image/*` patterns |
 | `PUBLIC_APP_URL` | `http://localhost:3000` | Base URL used for generated public share links |
 | `WEB_APP_URL` | `http://localhost:5173` | Frontend origin used in email invitations |
-| `SMTP_HOST` | empty | SMTP server hostname; required to send invitations |
+| `SMTP_HOST` | empty | SMTP server hostname for SMTP delivery |
+| `RESEND_API_KEY` | empty | Optional HTTP delivery instead of SMTP. Also set `SMTP_FROM` to a verified sender. Store the key on the backend only. |
 | `SMTP_PORT` | `587` | SMTP server port |
 | `SMTP_SECURE` | `false` | Use an implicit TLS SMTP connection; normally `true` for port 465 |
 | `SMTP_USER` | empty | SMTP authentication username |
@@ -84,7 +85,7 @@ Email invitations are stored in the `shares` collection with `sharedWithEmail`, 
 
 `storageOwnerId` tracks which account's quota pays for a file created inside a folder shared with an editor; `ownerId` remains the resource owner. Storage quota is reserved and released with Firestore transactions and `FieldValue.increment`. Folder moves are transactional; subtree trash/restore/purge uses Firestore batched writes in safe-size chunks. Cursor search uses document IDs as opaque page cursors.
 
-When SMTP is configured, user invitations are emailed automatically. Without SMTP, the share is still saved and the app opens a draft in the sender's email application with the secure invitation link. The recipient must sign in with the invited email address and verify it before access is granted.
+Set `WEB_APP_URL` to the public frontend origin and `PUBLIC_APP_URL` to the backend origin. SMTP or Resend enables automatic delivery for account invitations, public links and screen invitations. Without a provider, send the prepared draft yourself. Only account invitations require a verified matching address. Anyone with a public link or unused screen code can open it. Check `/health` for configuration flags and the deployed Render commit. These flags indicate settings are present, not successful delivery or relay connectivity.
 
 ## Authentication and response format
 

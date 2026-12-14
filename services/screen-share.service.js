@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { config } from '../config/env.js';
+import { buildScreenEmail, deliverEmail, emailConfigured } from './email.service.js';
 import AppError from '../utils/AppError.js';
 import { COLLECTIONS, database, documentData, Timestamp } from './firestore.service.js';
 
@@ -118,6 +119,20 @@ async function requireOwner(sessionId, ownerId) {
     throw new AppError('You do not own this screen share', 403, 'FORBIDDEN');
   }
   return result;
+}
+
+export async function inviteViewer(sessionId, ownerId, { email, code }) {
+  const { session } = await requireOwner(sessionId, ownerId);
+  if (session.status !== 'waiting' || session.pairCodeHash !== hash(code)) {
+    throw new AppError('The pairing code is no longer available.', 409, 'CODE_UNAVAILABLE');
+  }
+  if (!emailConfigured()) return { emailSent: false };
+  try {
+    await deliverEmail(buildScreenEmail({ to: email, code, expiresAt: session.expiresAt }));
+    return { emailSent: true };
+  } catch {
+    throw new AppError('Email could not be sent. Copy the invitation link instead.', 502, 'EMAIL_FAILED');
+  }
 }
 
 async function requireViewer(sessionId, viewerToken) {

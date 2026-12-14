@@ -7,10 +7,8 @@ export function isSmtpConfigured(smtp = config.smtp) {
   return Boolean(host && user && password && from);
 }
 
-export function assertSmtpConfigured() {
-  if (!isSmtpConfigured()) {
-    throw new AppError('Email invitations are not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM.', 503, 'EMAIL_NOT_CONFIGURED');
-  }
+export function emailConfigured() {
+  return Boolean(config.resendApiKey && config.smtp.from) || isSmtpConfigured();
 }
 
 function escapeHtml(value) {
@@ -44,14 +42,43 @@ export function buildShareEmailMessage({ to, inviterName, resourceName, permissi
   };
 }
 
-export async function sendShareEmail(options) {
-  assertSmtpConfigured();
+export function buildScreenEmail({ to, code, expiresAt }) {
+  const url = new URL('/watch', config.webAppUrl);
+  url.hash = 'code=' + code;
+  const intro = 'You are invited to watch a Cloudspace screen. Enter ' + code +
+    ' or open the link and select Connect. One viewer only. Do not forward. Session ends ' +
+    new Date(expiresAt).toUTCString() + '.';
+  return {
+    from: config.smtp.from, to, subject: 'Cloudspace screen invitation',
+    text: intro + '\n\n' + url.href,
+    html: '<p>' + escapeHtml(intro) + '</p><a href="' + escapeHtml(url.href) + '">Watch screen</a>'
+  };
+}
+
+export async function deliverEmail(message) {
+  if (!emailConfigured()) throw new AppError('Email delivery is not configured. Copy the link instead.', 503, 'EMAIL_NOT_CONFIGURED');
+  if (config.resendApiKey) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.resendApiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify(message),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok || !(await response.json()).id) throw new Error('Email provider rejected the message');
+    return;
+  }
   const transporter = nodemailer.createTransport({
+    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
     host: config.smtp.host,
     port: config.smtp.port,
     secure: config.smtp.secure,
     auth: { user: config.smtp.user, pass: config.smtp.password }
   });
 
-  await transporter.sendMail(buildShareEmailMessage(options));
+  const result = await transporter.sendMail(message);
+  if (!result.accepted.length) throw new Error('Recipient was rejected');
+}
+
+export async function sendShareEmail(options) {
+  await deliverEmail(buildShareEmailMessage(options));
 }
