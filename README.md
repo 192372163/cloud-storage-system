@@ -40,7 +40,9 @@ The server initializes Firebase Admin before listening. `GET /health` is a liven
 
 Start **Screen Share** on the public HTTPS site. Send a one-time code, copy the private viewer link or enter one recipient email address. The viewer opens `/watch` and selects **Connect**. Pause sends black frames. Stop ends capture. A fresh session is required after leaving. For local development, use the host's LAN address on the viewer and enter the code manually. Localhost links only work on the host.
 
-For viewers outside the local network, deploy the app behind a public HTTPS URL and configure `TURN_URLS` and `TURN_SHARED_SECRET` on the API server. Screen sharing uses a one-time code that expires after 15 minutes; the viewer link only pre-fills the code and still requires the viewer to press **Connect**.
+For viewers outside the local network, deploy over HTTPS and configure TURN on the API server. Screen sharing uses a one-time code that expires after 15 minutes. The viewer must press **Connect**.
+
+For [Cloudflare TURN](https://developers.cloudflare.com/realtime/turn/generate-credentials/), create a TURN key and set `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (the TURN key secret) on Render. Keep both out of frontend settings. This option takes precedence over the shared-secret alternative. Each peer receives 20-minute credentials. The health flag checks presence only. To verify connectivity, enable **Require relay (TURN test)** before sharing and check that the viewer receives video and the host shows **Connected through TURN**. Leave this unchecked for ordinary use so direct connections remain possible.
 
 ## Configuration
 

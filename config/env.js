@@ -31,6 +31,8 @@ export const config = {
     .map((value) => value.trim())
     .filter(Boolean),
   turnSharedSecret: process.env.TURN_SHARED_SECRET || '',
+  turnKeyId: process.env.TURN_KEY_ID?.trim() || '',
+  turnKeyToken: process.env.TURN_KEY_API_TOKEN?.trim() || '',
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: positiveInteger('SMTP_PORT', 587),

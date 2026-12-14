@@ -57,6 +57,7 @@ export default function ScreenSharePage() {
   const [busy, setBusy] = useState(false);
   const [recipientEmail, setRecipientEmail] = useState('');
   const [paused, setPaused] = useState(false);
+  const [requireRelay, setRequireRelay] = useState(false);
   const [sending, setSending] = useState(false);
   const [paired, setPaired] = useState(false);
   const [remaining, setRemaining] = useState(0);
@@ -124,7 +125,13 @@ export default function ScreenSharePage() {
         throw new Error('Screen capture stopped before pairing.');
       }
       sessionRef.current = createdSession;
-      const peer = new RTCPeerConnection({ iceServers: createdSession.iceServers });
+      if (requireRelay && !hasTurnRelay(createdSession.iceServers)) {
+        throw new Error('No TURN relay is configured. Uncheck Require relay for a direct connection.');
+      }
+      const peer = new RTCPeerConnection({
+        iceServers: createdSession.iceServers,
+        iceTransportPolicy: requireRelay ? 'relay' : 'all'
+      });
       peerRef.current = peer;
       const cursorChannel = peer.createDataChannel('viewer-cursor', { ordered: false, maxRetransmits: 0 });
       cursorChannelRef.current = cursorChannel;
@@ -348,6 +355,10 @@ export default function ScreenSharePage() {
         <span className="screen-share-icon"><MonitorUp size={25} /></span>
         <h2>Share your screen</h2>
         <p>Start a live share and invite someone to watch with an email link or an 8-digit pairing code.</p>
+        <label className="mt-4 flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={requireRelay} disabled={busy} onChange={event => setRequireRelay(event.target.checked)} />
+          Require relay (TURN test)
+        </label>
         <button type="button" className="btn-primary mt-5" onClick={startSharing} disabled={busy}>
           <ScreenShare size={16} /> {busy ? 'Starting…' : 'Start screen share'}
         </button>
@@ -365,6 +376,7 @@ export default function ScreenSharePage() {
       <div className="screen-share-card">
         <span className="screen-share-icon"><Tv2 size={24} /></span>
         <h2>{paused ? 'Sharing paused' : status === 'connected' ? 'Viewer connected' : status === 'failed' ? 'Connection failed' : paired ? 'Connecting viewer…' : 'Ready to pair'}</h2>
+        {requireRelay && status === 'connected' && <p role="status">Connected through TURN</p>}
         <p className="font-semibold tabular-nums">Session ends in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
         {!paired && <>
         <p>On the other device, open <a className="font-semibold text-brand-600 underline" href="/watch">Watch a screen</a>, then enter this code:</p>
