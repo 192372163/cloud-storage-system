@@ -1,3 +1,36 @@
+const pendingGoogle = 'cloudspace-google-pending';
+
+export async function googleLogin(popup, redirect, returnTo) {
+  try {
+    return await popup();
+  } catch (error) {
+    if (!['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error?.code)) throw error;
+  }
+  try {
+    sessionStorage.setItem(pendingGoogle, '1');
+  } catch {
+    throw new Error('Open CloudSpace in Chrome or Edge and enable site storage to sign in.');
+  }
+  storeAuthReturnTo(returnTo);
+  try {
+    return await redirect();
+  } catch (error) {
+    consumeGoogleAttempt();
+    clearAuthReturnTo();
+    throw error;
+  }
+}
+
+export function consumeGoogleAttempt() {
+  try {
+    const pending = sessionStorage.getItem(pendingGoogle);
+    sessionStorage.removeItem(pendingGoogle);
+    return pending === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function isEmbeddedFrame(windowObject = window) {
   try {
     return windowObject.top !== windowObject.self;
@@ -15,7 +48,7 @@ export function getAuthErrorMessage(error) {
     case 'auth/cancelled-popup-request':
       return 'Google sign-in was cancelled. Please try once more.';
     case 'auth/operation-not-supported-in-this-environment':
-      return 'Google sign-in is not supported in this browser view. Opening redirect sign-in instead.';
+      return 'Open this page in a full browser window to sign in with Google.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized for Google sign-in in Firebase. Add the deployed Vercel domain to Firebase Authorized domains.';
     case 'auth/invalid-api-key':
@@ -31,19 +64,36 @@ export function getAuthErrorMessage(error) {
   }
 }
 
+const returnKey = 'cloudspace-auth-return-to';
+
+function isLocalPath(path) {
+  return typeof path === 'string' && path.startsWith('/') &&
+    !path.startsWith('//') && !/[\\\x00-\x1f]/.test(path);
+}
+
 export function storeAuthReturnTo(path) {
-  if (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')) {
-    sessionStorage.setItem('cloudspace-auth-return-to', path);
+  if (!isLocalPath(path)) return clearAuthReturnTo();
+  try {
+    sessionStorage.setItem(returnKey, path);
+  } catch {
+    // Storage can be disabled in private or embedded browsers.
+    clearAuthReturnTo();
   }
 }
 
 export function getStoredAuthReturnTo(fallback = '/drive') {
-  const stored = sessionStorage.getItem('cloudspace-auth-return-to');
-  return typeof stored === 'string' && stored.startsWith('/') && !stored.startsWith('//')
-    ? stored
-    : fallback;
+  try {
+    const stored = sessionStorage.getItem(returnKey);
+    return isLocalPath(stored) ? stored : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function clearAuthReturnTo() {
-  sessionStorage.removeItem('cloudspace-auth-return-to');
+  try {
+    sessionStorage.removeItem(returnKey);
+  } catch {
+    // Unavailable storage should never block navigation.
+  }
 }

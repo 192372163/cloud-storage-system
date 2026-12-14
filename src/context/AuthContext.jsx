@@ -1,17 +1,18 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
   signOut,
   updateProfile
 } from 'firebase/auth';
 import { auth, firebaseConfigured } from '../firebase';
-import { getAuthErrorMessage, storeAuthReturnTo } from '../utils/auth';
+import { consumeGoogleAttempt, getAuthErrorMessage, googleLogin } from '../utils/auth';
 
 const AuthContext = createContext(null);
 const configurationMessage = 'Add your Firebase web app values to the VITE_FIREBASE_* settings in .env, then restart Vite.';
@@ -20,6 +21,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [redirectError, setRedirectError] = useState('');
+  const redirectResult = useRef(null);
 
   useEffect(() => {
     if (!auth) {
@@ -27,16 +29,18 @@ export function AuthProvider({ children }) {
       return undefined;
     }
     let active = true;
-    getRedirectResult(auth)
-      .then((credential) => {
-        if (active && credential?.user) setUser(credential.user);
-      })
-      .catch((error) => {
-        if (active) setRedirectError(getAuthErrorMessage(error));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    // Strict Mode replays effects. Read the one-time redirect result only once.
+    redirectResult.current ??= getRedirectResult(auth);
+    redirectResult.current.then((result) => {
+      if (active && consumeGoogleAttempt() && !result?.user && !auth.currentUser) {
+        setRedirectError('Google returned without signing you in. Open this page in Chrome or Edge and allow popups for this site.');
+      }
+    }).catch((error) => {
+      if (!active) return;
+      consumeGoogleAttempt();
+      setRedirectError(getAuthErrorMessage(error));
+    });
+    // Only the auth observer decides when session restoration has finished.
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setLoading(false);
@@ -73,12 +77,16 @@ export function AuthProvider({ children }) {
       setUser(auth.currentUser);
       return auth.currentUser;
     },
-    signInWithGoogle: (returnTo = '/drive') => {
+    signInWithGoogle: (returnTo) => {
       if (!firebaseConfigured) throw new Error(configurationMessage);
-      storeAuthReturnTo(returnTo);
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      return signInWithRedirect(auth, provider);
+      // Keep the app open so session restoration does not depend on cross-site storage.
+      return googleLogin(
+        () => signInWithPopup(auth, provider),
+        () => signInWithRedirect(auth, provider),
+        returnTo
+      );
     },
     logout: () => auth ? signOut(auth) : Promise.resolve()
   }), [user, loading, redirectError]);

@@ -12,25 +12,30 @@ export function AuthPage({ mode }) {
   const { user, loading, signIn, register, sendVerificationEmail, signInWithGoogle, redirectError, clearRedirectError } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const returnTo = location.state?.from?.pathname || getStoredAuthReturnTo('/drive');
+  const from = location.state?.from;
+  const returnTo = from?.pathname
+    ? from.pathname + (from.search || '') + (from.hash || '')
+    : getStoredAuthReturnTo('/drive');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [googleError, setGoogleError] = useState('');
 
   useEffect(() => {
     if (redirectError) {
-      toast.error(redirectError);
+      setGoogleError(redirectError);
       clearRedirectError();
     }
   }, [redirectError, clearRedirectError]);
 
+  useEffect(() => {
+    if (!loading && user) clearAuthReturnTo();
+  }, [loading, user]);
+
   if (loading) return <AuthLoading />;
-  if (user) {
-    clearAuthReturnTo();
-    return <Navigate to={returnTo} replace />;
-  }
+  if (user) return <Navigate to={returnTo} replace />;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -50,11 +55,13 @@ export function AuthPage({ mode }) {
   };
 
   const google = async () => {
+    setGoogleError('');
     setBusy(true);
     try {
+      // The auth observer updates user before Navigate enters a protected route.
       await signInWithGoogle(returnTo);
     } catch (error) {
-      toast.error(getAuthErrorMessage(error));
+      setGoogleError(getAuthErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -96,7 +103,8 @@ export function AuthPage({ mode }) {
           <h2>{registerMode ? 'Create your account' : 'Sign in to Cloudspace'}</h2>
           <p className="auth-subtitle">{registerMode ? 'Your files deserve a home that feels like yours.' : 'Pick up right where you left off.'}</p>
           {!firebaseConfigured && <div className="config-notice" role="status">Firebase isn’t configured yet. Add your Firebase web app values to the <code>VITE_FIREBASE_*</code> settings in <code>.env</code>, then restart Vite.</div>}
-          <button type="button" className="google-button" onClick={google} disabled={busy || !firebaseConfigured}><GoogleGlyph /> {busy ? 'Redirecting to Google…' : 'Continue with Google'}</button>
+          <button type="button" className="google-button" onClick={google} disabled={busy || !firebaseConfigured}><GoogleGlyph /> {busy ? 'Please wait…' : 'Continue with Google'}</button>
+          {googleError && <p role="alert" className="mt-3 text-sm text-red-700">{googleError}</p>}
           <div className="auth-divider"><span>or continue with email</span></div>
           <form onSubmit={submit} className="space-y-4">
             {registerMode && <label className="field-label">Full name<span className="input-wrap"><UserRound size={17} /><input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Alex Morgan" required maxLength={100} /></span></label>}
