@@ -42,19 +42,6 @@ export function buildShareEmailMessage({ to, inviterName, resourceName, permissi
   };
 }
 
-export function buildScreenEmail({ to, code, expiresAt }) {
-  const url = new URL('/watch', config.webAppUrl);
-  url.hash = 'code=' + code;
-  const intro = 'You are invited to watch a Cloudspace screen. Enter ' + code +
-    ' or open the link and select Connect. One viewer only. Do not forward. Session ends ' +
-    new Date(expiresAt).toUTCString() + '.';
-  return {
-    from: config.smtp.from, to, subject: 'Cloudspace screen invitation',
-    text: intro + '\n\n' + url.href,
-    html: '<p>' + escapeHtml(intro) + '</p><a href="' + escapeHtml(url.href) + '">Watch screen</a>'
-  };
-}
-
 export async function deliverEmail(message) {
   if (!emailConfigured()) throw new AppError('Email delivery is not configured. Copy the link instead.', 503, 'EMAIL_NOT_CONFIGURED');
   if (config.resendApiKey) {

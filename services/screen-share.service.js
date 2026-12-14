@@ -1,6 +1,4 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { config } from '../config/env.js';
-import { buildScreenEmail, deliverEmail, emailConfigured } from './email.service.js';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import AppError from '../utils/AppError.js';
 import { COLLECTIONS, database, documentData, Timestamp } from './firestore.service.js';
 
@@ -12,51 +10,6 @@ function hash(value) {
 
 function sessionReference(sessionId) {
   return database().collection(COLLECTIONS.SCREEN_SHARES).doc(sessionId);
-}
-
-export function relayConfigured(settings = config) {
-  if (settings.turnKeyId || settings.turnKeyToken) return Boolean(settings.turnKeyId && settings.turnKeyToken);
-  return Boolean(settings.turnUrls.length && settings.turnSharedSecret);
-}
-
-export async function iceServersFor(sessionId, settings = config, request = fetch) {
-  const iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
-  if (settings.turnKeyId || settings.turnKeyToken) {
-    if (!relayConfigured(settings)) {
-      throw new AppError('Set both Cloudflare TURN credentials on the API server.', 503, 'TURN_NOT_CONFIGURED');
-    }
-    try {
-      const key = encodeURIComponent(settings.turnKeyId);
-      const response = await request(`https://rtc.live.cloudflare.com/v1/turn/keys/${key}/credentials/generate-ice-servers`, {
-        method: 'POST',
-        redirect: 'error',
-        headers: { Authorization: 'Bearer ' + settings.turnKeyToken, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ttl: 1200 }),
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!response.ok) throw new Error('TURN request rejected');
-      const result = await response.json();
-      for (const server of result.iceServers) {
-        const { username, credential } = server;
-        if (!username || !credential) continue;
-        const urls = [server.urls].flat().filter(url =>
-          typeof url === 'string' && /^turns?:/.test(url) && !/:53(?:\?|$)/.test(url));
-        if (urls.length) iceServers.push({ urls, username, credential });
-      }
-      if (iceServers.length === 1) throw new Error('Missing TURN endpoints');
-      return iceServers;
-    } catch {
-      throw new AppError('Could not obtain Cloudflare TURN credentials. Check the server settings and retry.', 503, 'TURN_UNAVAILABLE');
-    }
-  }
-  if (!settings.turnUrls.length && !settings.turnSharedSecret) return iceServers;
-  if (!relayConfigured(settings)) {
-    throw new AppError('Configure both TURN_URLS and TURN_SHARED_SECRET to enable TURN', 503, 'TURN_NOT_CONFIGURED');
-  }
-  const username = `${Math.floor(Date.now() / 1000) + 20 * 60}:${sessionId}`;
-  const credential = createHmac('sha1', settings.turnSharedSecret).update(username).digest('base64');
-  iceServers.push({ urls: settings.turnUrls, username, credential });
-  return iceServers;
 }
 
 function assertActive(session) {
@@ -103,7 +56,6 @@ export async function createScreenShare(ownerId) {
   if (!code) throw new AppError('Could not create a pairing code. Please try again.', 503, 'SCREEN_SHARE_UNAVAILABLE');
 
   const sessionId = randomBytes(16).toString('hex');
-  const iceServers = await iceServersFor(sessionId);
   const createdAt = Timestamp.now();
   const expiresAt = Timestamp.fromDate(new Date(Date.now() + SESSION_LIFETIME_MS));
   await sessionReference(sessionId).create({
@@ -115,7 +67,7 @@ export async function createScreenShare(ownerId) {
     createdAt,
     expiresAt
   });
-  return { sessionId, code, expiresAt: expiresAt.toDate(), iceServers };
+  return { sessionId, code, expiresAt: expiresAt.toDate() };
 }
 
 export async function pairScreenShare(code) {
@@ -130,7 +82,6 @@ export async function pairScreenShare(code) {
   const match = documentData(matches.docs[0]);
   assertActive(match);
   if (match.status !== 'waiting') throw new AppError('This screen share already has a viewer', 409, 'SCREEN_SHARE_ALREADY_PAIRED');
-  const iceServers = await iceServersFor(ref.id);
   const viewerToken = randomBytes(32).toString('hex');
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
@@ -146,7 +97,7 @@ export async function pairScreenShare(code) {
       pairedAt: Timestamp.now()
     });
   });
-  return { sessionId: ref.id, viewerToken, iceServers };
+  return { sessionId: ref.id, viewerToken };
 }
 
 async function requireOwner(sessionId, ownerId) {
@@ -155,20 +106,6 @@ async function requireOwner(sessionId, ownerId) {
     throw new AppError('You do not own this screen share', 403, 'FORBIDDEN');
   }
   return result;
-}
-
-export async function inviteViewer(sessionId, ownerId, { email, code }) {
-  const { session } = await requireOwner(sessionId, ownerId);
-  if (session.status !== 'waiting' || session.pairCodeHash !== hash(code)) {
-    throw new AppError('The pairing code is no longer available.', 409, 'CODE_UNAVAILABLE');
-  }
-  if (!emailConfigured()) return { emailSent: false };
-  try {
-    await deliverEmail(buildScreenEmail({ to: email, code, expiresAt: session.expiresAt }));
-    return { emailSent: true };
-  } catch {
-    throw new AppError('Email could not be sent. Copy the invitation link instead.', 502, 'EMAIL_FAILED');
-  }
 }
 
 async function requireViewer(sessionId, viewerToken) {

@@ -1,21 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Copy, Mail, MonitorUp, ScreenShare, ShieldCheck, StopCircle, Tv2 } from 'lucide-react';
+import { ArrowRight, Copy, MonitorUp, ScreenShare, ShieldCheck, StopCircle, Tv2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import {
-  createScreenShare, endScreenShare, getOwnerSignals, pairScreenShare, inviteViewer,
+  createScreenShare, endScreenShare, getOwnerSignals, pairScreenShare,
   getViewerSignals, sendOwnerSignal, sendViewerSignal
 } from '../api/screenShares';
 
-const NETWORK_HELP = 'Could not connect across this network. Make sure both devices use the public app URL and configure a TURN relay on the API server.';
-
-function hasTurnRelay(iceServers = []) {
-  return iceServers.some((server) => {
-    const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
-    return urls.some((url) => url?.startsWith('turn:') || url?.startsWith('turns:'));
-  });
-}
+const NETWORK_HELP = 'Direct connection failed. Try connecting both devices to the same Wi-Fi and start a new share.';
+const directConnection = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
 function getCursorPosition(event, video) {
   if (!video?.videoWidth || !video.videoHeight) return null;
@@ -55,14 +49,9 @@ export default function ScreenSharePage() {
   const [session, setSession] = useState(null);
   const [status, setStatus] = useState('idle');
   const [busy, setBusy] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
   const [paused, setPaused] = useState(false);
-  const [requireRelay, setRequireRelay] = useState(false);
-  const [sending, setSending] = useState(false);
   const [paired, setPaired] = useState(false);
   const [remaining, setRemaining] = useState(0);
-  const [delivery, setDelivery] = useState('');
-  const viewerUrl = session ? window.location.origin + '/watch#code=' + session.code : '';
   const togglePause = () => {
     const track = streamRef.current?.getVideoTracks()[0];
     if (!track) return;
@@ -97,8 +86,6 @@ export default function ScreenSharePage() {
     setSession(null);
     setPaused(false);
     setPaired(false);
-    setDelivery('');
-    setRecipientEmail('');
     setStatus('idle');
     if (activeSession) {
       try {
@@ -125,13 +112,7 @@ export default function ScreenSharePage() {
         throw new Error('Screen capture stopped before pairing.');
       }
       sessionRef.current = createdSession;
-      if (requireRelay && !hasTurnRelay(createdSession.iceServers)) {
-        throw new Error('No TURN relay is configured. Uncheck Require relay for a direct connection.');
-      }
-      const peer = new RTCPeerConnection({
-        iceServers: createdSession.iceServers,
-        iceTransportPolicy: requireRelay ? 'relay' : 'all'
-      });
+      const peer = new RTCPeerConnection(directConnection);
       peerRef.current = peer;
       const cursorChannel = peer.createDataChannel('viewer-cursor', { ordered: false, maxRetransmits: 0 });
       cursorChannelRef.current = cursorChannel;
@@ -318,31 +299,6 @@ export default function ScreenSharePage() {
     }
   };
 
-  const emailPairingDetails = async (event) => {
-    event.preventDefault();
-    const email = recipientEmail.trim();
-    setSending(true);
-    setDelivery('');
-    try {
-      const result = await inviteViewer(session.sessionId, email, session.code);
-      if (sessionRef.current !== session) return;
-      if (result.emailSent) {
-        setDelivery('Invitation sent to ' + email);
-        setRecipientEmail('');
-      } else {
-        setDelivery('Automatic email is unavailable. Send the draft in your mail app or copy the link.');
-        const body = 'Join my screen share: ' + viewerUrl + '\nPairing code: ' + session.code;
-        window.location.href = 'mailto:' + encodeURIComponent(email) + '?subject=Cloudspace%20screen%20share&body=' + encodeURIComponent(body);
-      }
-    } catch (error) {
-      if (sessionRef.current === session) setDelivery(getErrorMessage(error));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const localOnlyOrigin = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-
   return <section className="screen-share-page">
     <div className="page-heading">
       <div>
@@ -354,11 +310,7 @@ export default function ScreenSharePage() {
       <article className="screen-share-choice">
         <span className="screen-share-icon"><MonitorUp size={25} /></span>
         <h2>Share your screen</h2>
-        <p>Start a live share and invite someone to watch with an email link or an 8-digit pairing code.</p>
-        <label className="mt-4 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={requireRelay} disabled={busy} onChange={event => setRequireRelay(event.target.checked)} />
-          Require relay (TURN test)
-        </label>
+        <p>Choose a screen or window and give the 8-digit code to one viewer.</p>
         <button type="button" className="btn-primary mt-5" onClick={startSharing} disabled={busy}>
           <ScreenShare size={16} /> {busy ? 'Starting…' : 'Start screen share'}
         </button>
@@ -367,7 +319,7 @@ export default function ScreenSharePage() {
       <article className="screen-share-choice">
         <span className="screen-share-icon"><Tv2 size={25} /></span>
         <h2>Connect to a screen</h2>
-        <p>Enter the pairing code from the sharer, or open the invitation link they sent to your email.</p>
+        <p>Enter the 8-digit code shown on the device sharing its screen.</p>
         <Link to="/watch" className="btn-secondary mt-5">
           Connect to a screen <ArrowRight size={16} />
         </Link>
@@ -376,23 +328,14 @@ export default function ScreenSharePage() {
       <div className="screen-share-card">
         <span className="screen-share-icon"><Tv2 size={24} /></span>
         <h2>{paused ? 'Sharing paused' : status === 'connected' ? 'Viewer connected' : status === 'failed' ? 'Connection failed' : paired ? 'Connecting viewer…' : 'Ready to pair'}</h2>
-        {requireRelay && status === 'connected' && <p role="status">Connected through TURN</p>}
         <p className="font-semibold tabular-nums">Session ends in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
         {!paired && <>
-        <p>On the other device, open <a className="font-semibold text-brand-600 underline" href="/watch">Watch a screen</a>, then enter this code:</p>
+        <p>On the other device, open <a className="font-semibold text-brand-600 underline" href="/watch" target="_blank" rel="noreferrer">{window.location.host}/watch</a>, then enter this code:</p>
         <div className="pair-code"><span>{session.code}</span><button type="button" className="icon-button" aria-label="Copy pairing code" onClick={copyCode}><Copy size={17} /></button></div>
-        <button type="button" className="btn-secondary mt-3" onClick={() => copyText(viewerUrl).then(() => toast.success('Invitation link copied')).catch(() => toast.error('Copy the pairing code instead'))}><Copy size={15}/> Copy invitation link</button>
-        <p className="screen-share-hint">One viewer only. Anyone with this code or link can join. Share it privately and keep this page open.</p>
+        <p className="screen-share-hint">One viewer only. Anyone with this code can join. Share it privately and keep this page open.</p>
         </>}
         <p className="screen-share-hint">The viewer can point at content with a visual cursor shown here. It cannot click, select files, or control your computer.</p>
-        {!hasTurnRelay(session.iceServers) && <p className="mt-2 text-xs leading-5 text-amber-700">No TURN relay is configured. Different networks may block the direct video connection.</p>}
         {connectionError && <p className="mt-3 text-xs leading-5 text-rose-600" role="alert">{connectionError}</p>}
-        {!paired && <><form className="mt-4 flex w-full flex-wrap gap-2" onSubmit={emailPairingDetails}>
-          <input type="email" className="text-field min-w-0 flex-1" value={recipientEmail} onChange={(event) => setRecipientEmail(event.target.value)} placeholder="Other device’s email address" aria-label="Other device email address" required />
-          <button type="submit" disabled={sending} className="btn-secondary"><Mail size={15} /> {sending ? 'Sending…' : 'Send invitation'}</button>
-        </form>
-        {delivery && <p role="status" className="mt-2 text-sm">{delivery}</p>}
-        {localOnlyOrigin && <p className="mt-3 text-xs text-amber-700">Localhost links only work on this computer. Use the public website to invite another device.</p>}</>}
         <button type="button" className="btn-secondary mt-5 mr-2" onClick={togglePause}>{paused ? 'Resume sharing' : 'Pause video'}</button>
         <button type="button" className="btn-danger mt-5" onClick={stopSharing}><StopCircle size={16} /> Stop sharing</button>
       </div>
@@ -408,10 +351,7 @@ export default function ScreenSharePage() {
 }
 
 export function ScreenShareViewerPage() {
-  const [code, setCode] = useState(() => {
-    const invitationCode = new URLSearchParams(window.location.hash.slice(1)).get('code') || new URLSearchParams(window.location.search).get('code') || '';
-    return /^\d{8}$/.test(invitationCode) ? invitationCode : '';
-  });
+  const [code, setCode] = useState('');
   const [pair, setPair] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('waiting');
@@ -434,7 +374,6 @@ export function ScreenShareViewerPage() {
     setError('');
     try {
       const joined = await pairScreenShare(code.trim());
-      window.history.replaceState(window.history.state, '', window.location.pathname);
       setPair(joined);
       setStatus('waiting');
       setCode('');
@@ -466,7 +405,7 @@ export function ScreenShareViewerPage() {
     let active = true;
     let timer;
     let cursor = 0;
-    const peer = new RTCPeerConnection({ iceServers: pair.iceServers });
+    const peer = new RTCPeerConnection(directConnection);
     const connectionTimer = window.setTimeout(() => {
       if (peer.connectionState !== 'connected') {
         setStatus('error');
@@ -593,7 +532,7 @@ export function ScreenShareViewerPage() {
 
   return <main className="watch-screen-page">
     <section className="watch-screen-card">
-      <div className="flex items-center gap-3"><span className="screen-share-icon"><Tv2 size={23} /></span><div><h1>Watch a screen</h1><p>Enter the pairing code or open an invitation link received by email.</p></div></div>
+      <div className="flex items-center gap-3"><span className="screen-share-icon"><Tv2 size={23} /></span><div><h1>Watch a screen</h1><p>Enter the 8-digit code from the other device.</p></div></div>
       {!pair ? <form className="mt-6" onSubmit={join}>
         <label className="field-label">8-digit pairing code
           <input className="text-field mt-2 w-full text-center text-lg tracking-[0.35em]" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 8))} required />
@@ -612,7 +551,7 @@ export function ScreenShareViewerPage() {
           <div ref={cursorLayerRef} className="screen-share-cursor-layer" aria-hidden="true">
             {cursorPosition && <span className="screen-share-cursor screen-share-cursor-local" style={{ left: `${cursorPosition.x * 100}%`, top: `${cursorPosition.y * 100}%` }}>You</span>}
           </div>
-          {status !== 'connected' && <div className="watch-screen-overlay">{status === 'error' ? error : !hasTurnRelay(pair.iceServers) ? 'No TURN relay is configured; different networks may be unable to connect.' : 'Waiting for the shared screen…'}</div>}
+          {status !== 'connected' && <div className="watch-screen-overlay">{status === 'error' ? error : 'Waiting for the shared screen…'}</div>}
         </div>
         <div className="mt-4 flex items-center justify-between gap-3"><p className="text-xs text-slate-500">{status === 'connected' ? 'Connected live' : 'Connecting securely…'}{status === 'connected' && <span className="ml-2">Move here to point something out; this does not control the shared computer.</span>}</p><button type="button" className="btn-secondary" onClick={leave}>Leave</button></div>
       </>}

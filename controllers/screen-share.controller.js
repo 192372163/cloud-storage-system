@@ -17,11 +17,6 @@ export const pair = asyncHandler(async (req, res) => {
   respond(res, 'Paired with screen share', await screenShareService.pairScreenShare(req.body.code));
 });
 
-export const invite = asyncHandler(async (req, res) => {
-  const result = await screenShareService.inviteViewer(req.params.sessionId, req.user.uid, req.body);
-  respond(res, 'Invitation prepared', result);
-});
-
 export const ownerSignals = asyncHandler(async (req, res) => {
   const { type, payload } = req.body;
   await screenShareService.sendOwnerSignal(req.params.sessionId, req.user.uid, type, payload);

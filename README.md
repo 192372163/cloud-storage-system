@@ -38,11 +38,7 @@ The server initializes Firebase Admin before listening. `GET /health` is a liven
 
 ## Screen sharing between devices
 
-Start **Screen Share** on the public HTTPS site. Send a one-time code, copy the private viewer link or enter one recipient email address. The viewer opens `/watch` and selects **Connect**. Pause sends black frames. Stop ends capture. A fresh session is required after leaving. For local development, use the host's LAN address on the viewer and enter the code manually. Localhost links only work on the host.
-
-For viewers outside the local network, deploy over HTTPS and configure TURN on the API server. Screen sharing uses a one-time code that expires after 15 minutes. The viewer must press **Connect**.
-
-For [Cloudflare TURN](https://developers.cloudflare.com/realtime/turn/generate-credentials/), create a TURN key and set `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (the TURN key secret) on Render. Keep both out of frontend settings. This option takes precedence over the shared-secret alternative. Each peer receives 20-minute credentials. The health flag checks presence only. To verify connectivity, enable **Require relay (TURN test)** before sharing and check that the viewer receives video and the host shows **Connected through TURN**. Leave this unchecked for ordinary use so direct connections remain possible.
+Start **Screen Share** and select a window or display. On the second device open the same website at /watch and type the private eight-digit code. Each session lasts up to 15 minutes and accepts one viewer. Pause sends black frames. Stop ends capture.
 
 ## Configuration
 
@@ -87,7 +83,7 @@ Email invitations are stored in the `shares` collection with `sharedWithEmail`, 
 
 `storageOwnerId` tracks which account's quota pays for a file created inside a folder shared with an editor; `ownerId` remains the resource owner. Storage quota is reserved and released with Firestore transactions and `FieldValue.increment`. Folder moves are transactional; subtree trash/restore/purge uses Firestore batched writes in safe-size chunks. Cursor search uses document IDs as opaque page cursors.
 
-Set `WEB_APP_URL` to the public frontend origin and `PUBLIC_APP_URL` to the backend origin. SMTP or Resend enables automatic delivery for account invitations, public links and screen invitations. Without a provider, send the prepared draft yourself. Only account invitations require a verified matching address. Anyone with a public link or unused screen code can open it. Check `/health` for configuration flags and the deployed Render commit. These flags indicate settings are present, not successful delivery or relay connectivity.
+Set `WEB_APP_URL` to the public frontend origin and `PUBLIC_APP_URL` to the backend origin. SMTP or Resend enables automatic delivery for account invitations and public links. Without a provider, send the prepared draft yourself. Only account invitations require a verified matching address. Anyone with a public link can open it. Check `/health` for configuration flags and the deployed Render commit. These flags indicate settings are present, not successful delivery.
 
 ## Authentication and response format
 
@@ -307,6 +303,6 @@ The client attaches a freshly obtained Firebase ID token to protected API reques
 
 ### Screen sharing
 
-Choose **Screen Share** below Activity, then select **Share your screen** or **Connect to a screen**. To share, select a screen or window in the browser prompt and send the invitation link by email or give the viewer the one-time 8-digit code. To watch, open the email invitation link or enter the code at `/watch`. Pairing codes expire after 15 minutes and allow one viewer. The viewer can move a pointer over the video to show a visual pointer to the host; it does not send clicks or control the host computer. The host can stop sharing at any time.
+Choose **Screen Share** below Activity, then select **Share your screen** or **Connect to a screen**. To share, select a screen or window in the browser prompt and give the viewer the one-time 8-digit code. To watch, enter the code at `/watch`. Pairing codes expire after 15 minutes and allow one viewer. The viewer can move a pointer over the video to show a visual pointer to the host; it does not send clicks or control the host computer. The host can stop sharing at any time.
 
-Screen capture requires HTTPS (localhost is allowed for development). Both devices must be able to reach the same deployed frontend and API; a localhost development URL is only reachable on the computer running the app. Live media uses WebRTC with a public STUN server. For connections across restrictive or different networks, configure a TURN REST service using server-side `TURN_URLS` (comma-separated `turn:`/`turns:` URLs) and its `TURN_SHARED_SECRET`; the API issues short-lived credentials to paired clients. Do not put TURN shared secrets in `VITE_*` settings.
+Screen capture requires HTTPS (localhost is allowed for development). Both devices must be able to reach the same deployed frontend and API; a localhost development URL is only reachable on the computer running the app. Live media uses WebRTC with a public STUN server. Video travels directly between devices. Some networks block direct connections. If pairing fails, try the same Wi-Fi network and a new code.

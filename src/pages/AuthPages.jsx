@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { BackgroundButton } from '../components/Backgrounds';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Cloud, Eye, EyeOff, FileText, Folder, Image, LockKeyhole, Mail, ShieldCheck, UserRound } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -22,6 +23,7 @@ export function AuthPage({ mode }) {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleError, setGoogleError] = useState('');
+  const [resetOpen, setResetOpen] = useState(false);
 
   useEffect(() => {
     if (redirectError) {
@@ -69,6 +71,7 @@ export function AuthPage({ mode }) {
 
   return (
     <div className="auth-page">
+      <BackgroundButton />
       <div className="auth-art">
         <div className="auth-brand"><span className="brand-mark brand-mark-light"><Cloud size={21} fill="currentColor" /></span><span>cloud<span>space</span></span></div>
         <div className="auth-art-copy">
@@ -110,14 +113,71 @@ export function AuthPage({ mode }) {
             {registerMode && <label className="field-label">Full name<span className="input-wrap"><UserRound size={17} /><input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Alex Morgan" required maxLength={100} /></span></label>}
             <label className="field-label">Email address<span className="input-wrap"><Mail size={17} /><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required /></span></label>
             <label className="field-label">Password<span className="input-wrap"><LockKeyhole size={17} /><input type={showPassword ? 'text' : 'password'} autoComplete={registerMode ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 6 characters" minLength={6} required /><button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></label>
+            {!registerMode && <button type="button" className="ml-auto block text-xs font-semibold text-brand-600 hover:underline" disabled={busy || !firebaseConfigured} onClick={() => setResetOpen(true)}>Forgot password?</button>}
             <button type="submit" className="btn-primary w-full justify-center py-3" disabled={busy || !firebaseConfigured}>{busy ? 'Please wait…' : registerMode ? 'Create account' : 'Sign in'}</button>
           </form>
+          {resetOpen && <PasswordReset initialEmail={email} onClose={() => setResetOpen(false)} onSent={address => {
+            setEmail(address);
+            setPassword('');
+            setShowPassword(false);
+          }} />}
           <p className="mt-6 text-center text-sm text-slate-500">{registerMode ? 'Already have an account?' : 'New to Cloudspace?'}{' '}<Link className="font-semibold text-brand-600 hover:text-brand-700" to={registerMode ? '/login' : '/register'} state={location.state}>{registerMode ? 'Sign in' : 'Create an account'}</Link></p>
           <p className="mt-8 text-center text-[11px] leading-5 text-slate-400">By continuing, you agree to keep your account details secure.</p>
         </div>
       </div>
     </div>
   );
+}
+
+function PasswordReset({ initialEmail, onClose, onSent }) {
+  const { requestPasswordReset } = useAuth();
+  const dialog = useRef(null);
+  const [address, setAddress] = useState(initialEmail);
+  const [status, setStatus] = useState('ready');
+  const [error, setError] = useState('');
+  const sending = status === 'sending';
+  const sent = status === 'sent';
+
+  useEffect(() => {
+    dialog.current.showModal();
+  }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (sending) return;
+    const recipient = address.trim();
+    setError('');
+    setStatus('sending');
+    try {
+      await requestPasswordReset(recipient);
+      if (!dialog.current?.open) return;
+      onSent(recipient);
+      setStatus('sent');
+    } catch (cause) {
+      setStatus('ready');
+      setError(cause.code === 'auth/invalid-email' ? 'Enter a valid email address.'
+        : cause.code === 'auth/too-many-requests' ? 'Too many requests. Wait a few minutes before trying again.'
+        : 'Unable to request a reset link. Check your connection and try again.');
+    }
+  }
+
+  return <dialog ref={dialog} onClose={onClose} aria-labelledby="reset-heading"
+    className="m-auto w-[min(420px,92vw)] rounded-2xl bg-white p-6 text-slate-800 shadow-xl backdrop:bg-slate-950/50">
+    <h2 id="reset-heading" className="text-xl font-bold">{sent ? 'Check your email' : 'Reset your password'}</h2>
+    {sent ? <div role="status" className="mt-3 space-y-3 text-sm leading-6 text-slate-600">
+      <p>If an account exists for <strong className="break-all">{address.trim()}</strong>, look for a password reset link in your inbox or spam folder.</p>
+      <p>Open the link, choose a new password, then return here to sign in.</p>
+      <button type="button" className="font-semibold text-brand-600" onClick={() => setStatus('ready')}>Try another email</button>
+    </div> : <form onSubmit={submit} className="mt-3 space-y-4">
+      <p className="text-sm leading-6 text-slate-600">Enter the email address you used for CloudSpace. We'll send you a link to choose a new password.</p>
+      <label className="field-label">Account email
+        <span className="input-wrap"><Mail size={17} /><input autoFocus type="email" autoComplete="email" value={address} disabled={sending} onChange={event => setAddress(event.target.value)} placeholder="you@example.com" required /></span>
+      </label>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <button className="btn-primary w-full justify-center" type="submit" disabled={sending}>{sending ? 'Sending…' : 'Send reset link'}</button>
+    </form>}
+    <button type="button" className="mt-5 w-full text-sm font-semibold text-brand-600" onClick={() => dialog.current.close()}>Back to sign in</button>
+  </dialog>;
 }
 
 function AuthLoading() {

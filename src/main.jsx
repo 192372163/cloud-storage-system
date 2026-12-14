@@ -6,6 +6,7 @@ import { Toaster } from 'react-hot-toast';
 import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import './index.css';
+import Backgrounds from './components/Backgrounds';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,7 +24,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <App />
+          <Backgrounds><App /></Backgrounds>
           <Toaster position="bottom-right" toastOptions={{ duration: 3500 }} />
         </BrowserRouter>
       </AuthProvider>

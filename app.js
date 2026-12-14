@@ -5,7 +5,6 @@ import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { config } from './config/env.js';
 import { emailConfigured } from './services/email.service.js';
-import { relayConfigured } from './services/screen-share.service.js';
 import apiRoutes from './routes/index.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
@@ -18,7 +17,7 @@ app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
-      connectSrc: ["'self'", 'stun:', 'turn:', 'turns:']
+      connectSrc: ["'self'", 'stun:']
     }
   }
 }));
@@ -30,8 +29,7 @@ app.get('/health', (req, res) => res.json({
   success: true, message: 'Service is healthy',
   data: {
     commit: process.env.RENDER_GIT_COMMIT?.slice(0, 12) || null,
-    emailConfigured: emailConfigured(),
-    relayConfigured: relayConfigured()
+    emailConfigured: emailConfigured()
   }
 }));
 app.use('/api/v1', rateLimit({

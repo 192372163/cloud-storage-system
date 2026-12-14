@@ -26,13 +26,6 @@ export const config = {
   webAppUrl: process.env.WEB_APP_URL || (process.env.RENDER_EXTERNAL_URL ? 'https://cloud-storage-system-one.vercel.app' : 'http://localhost:5173'),
   resendApiKey: process.env.RESEND_API_KEY || '',
   fileEncryptionKey: process.env.FILE_ENCRYPTION_KEY || '',
-  turnUrls: (process.env.TURN_URLS || '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean),
-  turnSharedSecret: process.env.TURN_SHARED_SECRET || '',
-  turnKeyId: process.env.TURN_KEY_ID?.trim() || '',
-  turnKeyToken: process.env.TURN_KEY_API_TOKEN?.trim() || '',
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: positiveInteger('SMTP_PORT', 587),

@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useProfile } from '../hooks/useDrive';
 import { useUpload } from '../hooks/useUpload';
 import { formatBytes } from '../utils/format';
+import { BackgroundButton } from './Backgrounds';
 
 const navigation = [
   { label: 'My Drive', href: '/drive', icon: HardDrive },
@@ -139,6 +140,7 @@ export default function ProtectedLayout() {
             <kbd className="hidden sm:inline-flex">⌘ K</kbd>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <BackgroundButton compact />
             <div className="view-switch hidden sm:flex" aria-label="Display mode">
               <button type="button" aria-label="Grid view" aria-pressed={view === 'grid'} onClick={() => changeView('grid')} className={view === 'grid' ? 'view-active' : ''}><LayoutGrid size={16} /></button>
               <button type="button" aria-label="List view" aria-pressed={view === 'list'} onClick={() => changeView('list')} className={view === 'list' ? 'view-active' : ''}><List size={17} /></button>

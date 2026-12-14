@@ -2,11 +2,9 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import * as controller from '../controllers/screen-share.controller.js';
 import { authenticate } from '../middleware/auth.js';
-import { invitationLimit } from '../middleware/invitationLimit.js';
 import { validate } from '../middleware/validate.js';
 import {
   hostScreenSignalSchema,
-  screenInviteSchema,
   pairScreenShareSchema,
   screenShareIdParamSchema,
   screenShareSequenceQuerySchema,
@@ -29,7 +27,6 @@ const pairingLimiter = rateLimit({
 
 router.post('/pair', pairingLimiter, validate(pairScreenShareSchema), controller.pair);
 router.post('/', authenticate, controller.create);
-router.post('/:sessionId/invite', authenticate, validate(screenShareIdParamSchema, 'params'), validate(screenInviteSchema), invitationLimit, controller.invite);
 router.get('/:sessionId/owner/signals', authenticate, validate(screenShareIdParamSchema, 'params'), validate(screenShareSequenceQuerySchema, 'query'), controller.getOwnerSignals);
 router.post('/:sessionId/owner/signals', authenticate, validate(screenShareIdParamSchema, 'params'), validate(hostScreenSignalSchema), controller.ownerSignals);
 router.get('/:sessionId/viewer/signals', validate(screenShareIdParamSchema, 'params'), validate(screenShareSequenceQuerySchema, 'query'), controller.getViewerSignals);

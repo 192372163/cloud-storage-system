@@ -4,6 +4,7 @@ import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -56,6 +57,15 @@ export function AuthProvider({ children }) {
     loading,
     redirectError,
     clearRedirectError: () => setRedirectError(''),
+    requestPasswordReset: async (email) => {
+      if (!firebaseConfigured) throw new Error(configurationMessage);
+      try {
+        await sendPasswordResetEmail(auth, email, { url: window.location.origin + '/login' });
+      } catch (error) {
+        // Keep the same confirmation for unknown and registered addresses.
+        if (error.code !== 'auth/user-not-found') throw error;
+      }
+    },
     signIn: (email, password) => {
       if (!firebaseConfigured) throw new Error(configurationMessage);
       return signInWithEmailAndPassword(auth, email, password);

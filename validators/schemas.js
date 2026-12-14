@@ -76,10 +76,6 @@ export const pairScreenShareSchema = Joi.object({
   code: Joi.string().pattern(/^\d{8}$/).required()
 });
 
-export const screenInviteSchema = pairScreenShareSchema.keys({
-  email: Joi.string().trim().email().lowercase().required()
-});
-
 export const screenShareIdParamSchema = Joi.object({
   sessionId: Joi.string().hex().length(32).required()
 });

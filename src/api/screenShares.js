@@ -4,10 +4,6 @@ export async function createScreenShare() {
   return dataOf(await api.post('/screen-shares'));
 }
 
-export async function inviteViewer(sessionId, email, code) {
-  return dataOf(await api.post('/screen-shares/' + sessionId + '/invite', { email, code }));
-}
-
 export async function pairScreenShare(code) {
   return dataOf(await api.post('/screen-shares/pair', { code }, { skipAuth: true }));
 }
