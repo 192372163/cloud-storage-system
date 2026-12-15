@@ -25,6 +25,8 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   const [input, setInput] = useState('');
   const [message, displayMessage] = useState('');
   const followUp = useRef(0);
+  const webUntil = useRef(0);
+  const [destination, setDestination] = useState('');
   const [pending, setPending] = useState(null);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,6 +45,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   const tasks = useAssistantTasks({ drive, setVisible, setMessage, speak });
 
   function mute() {
+    webUntil.current = 0;
     lookup.current++;
     followUp.current = 0;
     greeted.current = true;
@@ -77,6 +80,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   useEffect(() => {
     const hide = () => {
       if (document.hidden) {
+        webUntil.current = 0;
         lookup.current++;
         followUp.current = 0;
         silence();
@@ -84,6 +88,8 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     };
     const escape = event => {
       if (event.key === 'Escape') {
+        webUntil.current = 0;
+        setDestination('');
         tasks.clear();
         shareSequence.current++;
         lookup.current++;
@@ -106,6 +112,8 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   }, []);
 
   useLayoutEffect(() => {
+    webUntil.current = 0;
+    setDestination('');
     lookup.current++;
     setChoices([]);
     shareSequence.current++;
@@ -169,8 +177,19 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   }
 
   function run(transcript) {
-    const command = parseCommand(transcript);
+    let command = parseCommand(transcript);
+    if (Date.now() < webUntil.current) {
+      const next = transcript.trim().replace(/^hey[\s,]+drive\b[\s,:-]*/i, '');
+      if (/^(search|find|look up)\s/i.test(next)) {
+        command = parseCommand('Hey Drive open Chrome and ' + next);
+      } else if (!command && /^(open |go to |cancel\b|mute\b|stop\b)/i.test(next)) {
+        const candidate = parseCommand('Hey Drive ' + next);
+        if (['launch', 'cancel', 'stop'].includes(candidate?.action)) command = candidate;
+      }
+    }
     if (!command) return;
+    webUntil.current = 0;
+    setDestination('');
     followUp.current = 0;
     if (command.action === 'stop') return mute();
     if (command.action === 'wake') {
@@ -203,10 +222,28 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     setMessage('');
     if (tasks.handleTask(command)) return;
     tasks.clear();
-    if (command.action === 'launch') {
-      window.open(command.url, '_blank', 'noopener,noreferrer');
+    if (command.action === 'browser') {
+      webUntil.current = Date.now() + 18000;
       setVisible(true);
-      setMessage('If the new tab did not open, allow popups for CloudSpace.');
+      setDestination('https://www.google.com/');
+      return setMessage('What should I open in this browser? Say search for solar energy, or open YouTube.');
+    }
+    if (command.action === 'openHere') {
+      if (destination) return window.location.assign(destination);
+      setVisible(true);
+      return setMessage('Ask me to open a website first.');
+    }
+    if (command.action === 'launch') {
+      setVisible(true);
+      const tab = window.open('about:blank', '_blank');
+      if (tab) {
+        tab.opener = null;
+        tab.location.replace(command.url);
+        setMessage('Opening ' + new URL(command.url).hostname.replace(/^www\./, ''));
+      } else {
+        setDestination(command.url);
+        setMessage('The browser blocked the new tab. Say Hey Drive, open here, or tap the link below.');
+      }
       return;
     }
     if (command.action === 'cancel') return speak('Cancelled.');
@@ -255,7 +292,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
         const next = 'Hey Drive ' + transcript;
         const command = parseCommand(next);
         // Sensitive actions still require the full wake phrase.
-        if (['navigate', 'open', 'search', 'back', 'help', 'explainTools', 'stop', 'topic', 'cancel'].includes(command?.action)) return run(next);
+        if (['browser', 'launch', 'navigate', 'open', 'search', 'back', 'help', 'explainTools', 'stop', 'topic', 'cancel'].includes(command?.action)) return run(next);
         return setMessage('Please repeat that command starting with Hey Drive.');
       }
       run(transcript);
@@ -263,6 +300,8 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   });
 
   function togglePanel() {
+    webUntil.current = 0;
+    setDestination('');
     if (visible) {
       tasks.clear();
       shareSequence.current++;
@@ -307,6 +346,8 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
       </> : <p>Voice input is unavailable here. Use Chrome or type below.</p>}
       {!tasks.draft && !tasks.answer && !tasks.working && !pending && <div className="text-xs leading-6 text-slate-600">
         <p>“Hey Drive, open folder Projects”</p>
+        <p>“Hey Drive, go to Chrome and search for solar energy”</p>
+        <p>“Hey Drive, search YouTube for guitar lessons”</p>
         <p>“Create a PDF about solar energy”</p>
         <p>“Ask Claude to explain gravity”</p>
         <p>“Summarize this file”</p>
@@ -349,6 +390,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
           <button type="button" disabled={busy} onClick={() => run('Hey Drive cancel')}>Cancel</button></div>
       </div>}
       {message && <p role="status" className="break-words text-xs leading-5">{message}</p>}
+      {destination && <a href={destination} target="_blank" rel="noopener noreferrer" className="btn-primary w-full justify-center">Open {new URL(destination).hostname}</a>}
       {choices.map((path, index) => <button type="button" className="block w-full rounded-lg bg-slate-100 p-2 text-left text-xs" key={path.at(-1).id} onClick={() => enterFolder(path)}>
         {index + 1}. {path.map(entry => entry.name).join(' / ')}
       </button>)}

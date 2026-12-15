@@ -1,6 +1,8 @@
+import { webCommand } from './webCommands.js';
+
 export function taskCommand(text) {
-  const launch = text.match(/^(?:open|go to|launch) (chat\s*gpt|claude)$/i);
-  if (launch) return { action: 'launch', url: /claude/i.test(launch[1]) ? 'https://claude.ai/' : 'https://chatgpt.com/' };
+  const web = webCommand(text);
+  if (web) return web;
   const contents = text.match(/^(?:list|show|what is|what's) (?:the )?(?:files |contents )?(?:in|inside|of) (?:the )?(?:folder )?(.+)$/i);
   if (contents) {
     if (/^(?:this |that |selected )?(file|pdf|document)$/i.test(contents[1])) return { action: 'document', target: 'this file' };

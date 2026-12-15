@@ -2,6 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../src/utils/driveCommands.js';
 
+test('browser commands keep Drive searches separate and restrict external destinations', () => {
+  const ask = text => parseCommand('Hey Drive, ' + text);
+  assert.equal(ask('go to Chrome').action, 'browser');
+  assert.equal(ask('open Google Chrome and open Gmail').url, 'https://mail.google.com/');
+  assert.equal(ask('open You Tube').url, 'https://www.youtube.com/');
+  assert.equal(ask('go to Chrome, search for C++ & Java').url, 'https://www.google.com/search?q=C%2B%2B%20%26%20Java');
+  assert.equal(ask('search for piano on YouTube').url, 'https://www.youtube.com/results?search_query=piano');
+  assert.equal(ask('search Google Maps for Delhi').url, 'https://www.google.com/maps/search/?api=1&query=Delhi');
+  assert.equal(ask('search for reports').action, 'search');
+  assert.equal(ask('open folder Chrome').action, 'open');
+  assert.equal(ask('open here').action, 'openHere');
+  assert.equal(ask('open https://untrusted.example').url, undefined);
+  assert.equal(parseCommand('open Chrome'), null);
+});
+
 test('wake phrase and MCP questions stay local', () => {
   assert.equal(parseCommand('Hey, Drive!').action, 'wake');
   assert.equal(parseCommand('Hey Drive, are you listening?').action, 'wake');
