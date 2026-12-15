@@ -12,7 +12,45 @@ test('public link invitations validate one recipient', () => {
   assert.equal(publicShareSchema.validate({ email }).error, undefined);
 });
 
+test('Gmail sends one MIME invitation and keeps failed attempts private', async t => {
+  const original = { gmail: config.gmail, resendApiKey: config.resendApiKey };
+  const oldFetch = globalThis.fetch;
+  t.after(() => { Object.assign(config, original); globalThis.fetch = oldFetch; });
+  config.gmail = { clientId: 'app', clientSecret: 'secret', refreshToken: 'refresh', sender: 'drive@example.com' };
+  config.resendApiKey = 'unused';
+  const invitation = { to: 'recipient@example.com', inviterName: 'Alex', resourceName: 'Projects',
+    permission: 'editor', invitation: true, url: 'https://example.com/invite/mock' };
+  const requests = [];
+  const replies = [
+    { access_token: 'test-token' }, { id: 'accepted' }, { error: 'invalid_grant' },
+    { access_token: 'test-token' }, { error: 'private details' }
+  ];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, ...options });
+    const body = replies.shift();
+    return { ok: !body.error, status: body.error ? 403 : 200, json: async () => body };
+  };
+  assert.deepEqual(await sendShareEmail(invitation), { emailSent: true });
+  assert.equal(requests[0].url, 'https://oauth2.googleapis.com/token');
+  assert.equal(requests[0].body.get('refresh_token'), 'refresh');
+  assert.equal(requests[1].url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+  assert.equal(requests[1].headers.Authorization, 'Bearer test-token');
+  const mime = Buffer.from(JSON.parse(requests[1].body).raw, 'base64url').toString();
+  assert.match(mime, /From: CloudSpace <drive@example.com>/);
+  assert.match(mime, /To: recipient@example.com/);
+  assert.match(mime, /invited you to edit/);
+  assert.ok(mime.includes(invitation.url));
+  assert.doesNotMatch(mime, /secret|test-token|refresh/);
+  assert.match((await sendShareEmail(invitation)).deliveryIssue, /Reconnect/);
+  assert.equal(requests.length, 3);
+  assert.match((await sendShareEmail(invitation)).deliveryIssue, /permission/);
+  assert.equal(requests.length, 5);
+});
+
 test('HTTP email delivery requires provider acceptance', async (t) => {
+  const oldGmail = config.gmail;
+  config.gmail = {};
+  t.after(() => { config.gmail = oldGmail; });
   const oldKey = config.resendApiKey;
   const oldFrom = config.smtp.from;
   const oldFetch = globalThis.fetch;

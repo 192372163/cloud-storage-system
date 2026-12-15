@@ -24,6 +24,12 @@ export const config = {
     .filter(Boolean),
   publicAppUrl: process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000',
   webAppUrl: process.env.WEB_APP_URL || (process.env.RENDER_EXTERNAL_URL ? 'https://cloud-storage-system-one.vercel.app' : 'http://localhost:5173'),
+  gmail: {
+    clientId: process.env.GMAIL_CLIENT_ID?.trim(),
+    clientSecret: process.env.GMAIL_CLIENT_SECRET?.trim(),
+    refreshToken: process.env.GMAIL_REFRESH_TOKEN?.trim(),
+    sender: process.env.GMAIL_SENDER?.trim()
+  },
   resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
   fileEncryptionKey: process.env.FILE_ENCRYPTION_KEY || '',
   smtp: {

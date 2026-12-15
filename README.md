@@ -74,6 +74,9 @@ Start **Screen Share** and select a window or display. On the second device open
 | `PUBLIC_APP_URL` | `http://localhost:3000` | Base URL used for generated public share links |
 | `WEB_APP_URL` | `http://localhost:5173` | Frontend origin used in email invitations |
 | `SMTP_HOST` | empty | SMTP server hostname for SMTP delivery |
+| `GMAIL_SENDER` | empty | Bare email address of the authorized Google account. Use a dedicated mailbox because all users' invitations go through it. |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET` | empty | Backend-only web OAuth client for the project with Gmail API enabled. |
+| `GMAIL_REFRESH_TOKEN` | empty | Offline grant for `https://www.googleapis.com/auth/gmail.send` only. All four Gmail settings together override SMTP and Resend. A failed send leaves manual delivery available. |
 | `RESEND_API_KEY` | empty | Optional HTTP delivery instead of SMTP. Also set `SMTP_FROM` to a verified sender. Store the key on the backend only. |
 | `SMTP_PORT` | `587` | SMTP server port |
 | `SMTP_SECURE` | `false` | Use an implicit TLS SMTP connection; normally `true` for port 465 |

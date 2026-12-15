@@ -7,8 +7,13 @@ export function isSmtpConfigured(smtp = config.smtp) {
   return Boolean(host && user && password && from);
 }
 
+export function gmailConfigured() {
+  const { clientId, clientSecret, refreshToken, sender } = config.gmail;
+  return Boolean(clientId && clientSecret && refreshToken && sender);
+}
+
 export function emailConfigured() {
-  return Boolean(config.resendApiKey && config.smtp.from) || isSmtpConfigured();
+  return gmailConfigured() || Boolean(config.resendApiKey && config.smtp.from) || isSmtpConfigured();
 }
 
 function escapeHtml(value) {
@@ -43,6 +48,7 @@ export function buildShareEmailMessage({ to, inviterName, resourceName, permissi
 }
 
 export function usesTestSender() {
+  if (gmailConfigured()) return false;
   return Boolean(config.resendApiKey && /@resend\.dev\s*>?$/i.test(config.smtp.from));
 }
 
@@ -56,7 +62,45 @@ function rejection(status, details) {
   return 'The email provider rejected the message.';
 }
 
+async function sendGmail({ to, subject, text, html }) {
+  const { clientId, clientSecret, refreshToken, sender } = config.gmail;
+  if (!/^[^\s,;<>@]+@[^\s,;<>@]+$/.test(sender)) {
+    throw new AppError('Check the Gmail sender address.', 503, 'GMAIL_SENDER');
+  }
+  const signal = AbortSignal.timeout(20000);
+  const token = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', signal, redirect: 'error',
+    body: new URLSearchParams({
+      client_id: clientId, client_secret: clientSecret,
+      refresh_token: refreshToken, grant_type: 'refresh_token'
+    })
+  });
+  const auth = await token.json().catch(() => ({}));
+  if (!token.ok || !auth?.access_token) {
+    throw new AppError(auth?.error === 'invalid_grant'
+      ? 'Reconnect the Gmail sender. Authorization has expired or been revoked.'
+      : 'Gmail could not authorize the sender.', 503, 'GMAIL_AUTH');
+  }
+  const composer = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+  const { message } = await composer.sendMail({
+    from: { name: 'CloudSpace', address: sender }, to, subject, text, html
+  });
+  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST', signal, redirect: 'error',
+    headers: { Authorization: 'Bearer ' + auth.access_token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ raw: message.toString('base64url') })
+  });
+  const receipt = await response.json().catch(() => ({}));
+  if (!response.ok || !receipt?.id) {
+    const issue = response.status === 429 ? 'Gmail reached its sending limit.'
+      : response.status === 403 ? 'Check Gmail API access, send permission and account limits.'
+      : 'Gmail did not confirm the message.';
+    throw new AppError(issue, 502, 'GMAIL_REJECTED');
+  }
+}
+
 export async function deliverEmail(message) {
+  if (gmailConfigured()) return sendGmail(message);
   if (!emailConfigured()) throw new AppError('Email delivery is not configured. Copy the link instead.', 503, 'EMAIL_NOT_CONFIGURED');
   if (config.resendApiKey) {
     const response = await fetch('https://api.resend.com/emails', {
