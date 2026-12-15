@@ -19,7 +19,16 @@ export const driveKeys = {
 };
 
 export function useProfile() {
-  return useQuery({ queryKey: driveKeys.profile, queryFn: authApi.getProfile });
+  return useQuery({
+    queryKey: driveKeys.profile,
+    queryFn: authApi.getProfile,
+    retry: (count, error) => {
+      const status = error.response?.status;
+      return count < 3 && !error.code?.startsWith('auth/') &&
+        (!status || status === 408 || status >= 500);
+    },
+    refetchOnWindowFocus: true
+  });
 }
 
 export function useContents(folderId, enabled = true) {

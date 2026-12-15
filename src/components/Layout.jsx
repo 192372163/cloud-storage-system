@@ -28,7 +28,7 @@ const navigation = [
 
 export default function ProtectedLayout() {
   const { user, logout } = useAuth();
-  const { data: profile, error: profileError, isLoading: loadingProfile } = useProfile();
+  const { data: profile, error: profileError, isLoading: loadingProfile, isFetching, refetch } = useProfile();
   const drive = useRef(null);
   const { folderId } = useParams();
   const { uploads, startUploads, cancel, clearCompleted } = useUpload(folderId, profile);
@@ -69,9 +69,10 @@ export default function ProtectedLayout() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const used = profile?.storageUsed || 0;
-  const limit = profile?.storageLimit || 1;
-  const percent = Math.min(100, Math.round((used / limit) * 100));
+  const used = profile?.storageUsed;
+  const limit = profile?.storageLimit;
+  const percent = profile ? Math.min(100, Math.round((used / limit) * 100)) : null;
+  const profileStatus = profileError?.response?.status;
   const userName = profile?.name || user?.displayName || user?.email?.split('@')[0] || 'Your account';
   const initials = useMemo(() => userName.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase(), [userName]);
 
@@ -114,12 +115,20 @@ export default function ProtectedLayout() {
         <div className="storage-card">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-xs font-semibold text-slate-700"><HardDrive size={15} /> Storage</span>
-            <span className="text-[11px] font-medium text-slate-400">{percent}%</span>
+            <span className="text-[11px] font-medium text-slate-400">{profile ? percent + '%' : '—'}</span>
           </div>
-          <div className="storage-track mt-3"><span style={{ width: `${percent}%` }} /></div>
-          {profileError
-            ? <p className="mt-2 text-[10px] leading-4 text-rose-600" title={getErrorMessage(profileError)}>Storage details couldn’t be loaded.</p>
-            : <p className="mt-2 text-[11px] text-slate-500">{formatBytes(used)} of {formatBytes(limit)} used</p>}
+          {profile && <div className="storage-track mt-3"><span style={{ width: `${percent}%` }} /></div>}
+          <div aria-live="polite" className="mt-2 text-[11px] text-slate-500">
+            {profile && <p>{profileError && 'Last known usage · '}{formatBytes(used)} of {formatBytes(limit)} used</p>}
+            {!profile && isFetching && <p>Checking storage…</p>}
+            {profileError && !isFetching && <>
+              <p className="text-rose-600">{profileStatus === 401 || profileError.code?.startsWith('auth/')
+                ? 'Please sign out and sign in again.'
+                : profileStatus === 429 ? 'Please wait a minute before retrying.'
+                : 'Unable to refresh storage.'}</p>
+              <button type="button" className="mt-1 font-semibold text-brand-600" onClick={() => refetch()}>Retry</button>
+            </>}
+          </div>
         </div>
         <div className="mt-5 flex items-center gap-3 rounded-xl px-2 py-2">
           <span className="avatar">{initials}</span>
