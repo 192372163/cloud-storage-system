@@ -59,6 +59,15 @@ async function updateDocuments(collectionName, ids, fields) {
   });
 }
 
+export async function navigationFolders(ownerId) {
+  const snapshot = await database().collection(COLLECTIONS.FOLDERS)
+    .where('ownerId', '==', ownerId)
+    .where('isDeleted', '==', false)
+    .select('name', 'parentId')
+    .get();
+  return snapshot.docs.map(documentData);
+}
+
 export async function createFolder(ownerId, { name, parentId = null }) {
   const parent = await assertParent(parentId, ownerId);
   const now = Timestamp.now();

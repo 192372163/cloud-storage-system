@@ -1,0 +1,333 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { AudioLines, Mic, MicOff, Send, Volume2, X } from 'lucide-react';
+import { createPublicLink } from '../api/shares';
+import { getErrorMessage } from '../api/client';
+import useDriveVoice from '../hooks/useDriveVoice';
+import { useAssistantTasks } from '../hooks/useAssistantTasks';
+import { navigationFolders } from '../api/folders';
+import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../utils/driveCommands';
+
+
+function speak(text) {
+  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'en-IN';
+  window.speechSynthesis.speak(utterance);
+}
+
+export default function DriveAssistant({ drive, name, ready, userId }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const lookup = useRef(0);
+  const [choices, setChoices] = useState([]);
+  const handle = useRef(null);
+  const greeted = useRef(false);
+  const sending = useRef(false);
+  const shareSequence = useRef(0);
+  const [visible, setVisible] = useState(false);
+
+  const [input, setInput] = useState('');
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState(null);
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [welcome, setWelcome] = useState(() => {
+    try { return localStorage.getItem('drive-welcome') !== 'off'; } catch { return true; }
+  });
+
+  const { enabled, listening, toggle, mic, supported } = useDriveVoice(userId, handle, error => {
+    setMessage(error);
+    setVisible(true);
+  });
+  const tasks = useAssistantTasks({
+    drive, setVisible, setMessage, speak: text => { if (mic.current) speak(text); }
+  });
+
+  function mute() {
+    lookup.current++;
+    window.speechSynthesis?.cancel();
+    toggle(false);
+  }
+
+  function unmute() {
+    setMessage('');
+    toggle(true);
+  }
+
+  useEffect(() => {
+    if (!ready || !welcome || greeted.current) return undefined;
+    const greet = () => {
+      if (greeted.current || document.hidden) return;
+      greeted.current = true;
+      speak('Welcome, ' + name + '!');
+    };
+    // Some browsers block audible playback until the first interaction.
+    const timer = window.setTimeout(() => {
+      if (greeted.current || document.hidden) return;
+      if (navigator.userActivation?.hasBeenActive !== false) greet();
+      else if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        const welcomeSpeech = new SpeechSynthesisUtterance('Welcome, ' + name + '!');
+        welcomeSpeech.lang = 'en-IN';
+        welcomeSpeech.onstart = () => { greeted.current = true; };
+        window.speechSynthesis.speak(welcomeSpeech);
+      }
+    }, 150);
+    window.addEventListener('pointerdown', greet);
+    window.addEventListener('keydown', greet);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', greet);
+      window.removeEventListener('keydown', greet);
+    };
+  }, [ready, name, welcome]);
+
+  useEffect(() => {
+    const hide = () => { if (document.hidden) lookup.current++; };
+    const escape = event => {
+      if (event.key === 'Escape') {
+        tasks.clear();
+        shareSequence.current++;
+        lookup.current++;
+        setChoices([]);
+        setVisible(false);
+        setPending(null);
+        setLink('');
+        setMessage('');
+      }
+    };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('keydown', escape);
+    return () => {
+      shareSequence.current++;
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('keydown', escape);
+      lookup.current++;
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    lookup.current++;
+    setChoices([]);
+    shareSequence.current++;
+    setPending(null);
+    setLink('');
+    setMessage('');
+  }, [location.key]);
+
+  function enterFolder(path) {
+    setChoices([]);
+    setVisible(false);
+    navigate('/drive/folder/' + path.at(-1).id, { state: { breadcrumbs: path } });
+  }
+
+  async function findFolder(name, request) {
+    try {
+      const folders = await queryClient.fetchQuery({
+        queryKey: ['drive', 'navigation-folders', userId],
+        queryFn: navigationFolders,
+        staleTime: 15000,
+        retry: false
+      });
+      if (lookup.current !== request || document.hidden) return;
+      const paths = folderPaths(folders, name);
+      if (paths.length === 1) return enterFolder(paths[0]);
+      setVisible(true);
+      setChoices(paths.slice(0, 5));
+      setMessage(paths.length ? 'Say “Hey Drive, choose one” or select a folder below.' : 'No matching folder in My Drive. Try its full name.');
+    } catch (error) {
+      if (lookup.current !== request) return;
+      setVisible(true);
+      setMessage(getErrorMessage(error));
+    }
+  }
+
+  async function confirm() {
+    if (!pending || sending.current || link) return;
+    const current = drive.current?.items.find(item => item.id === pending.id && item.type === pending.type);
+    if (!current || current.name !== pending.name || current.share) {
+      setPending(null);
+      setMessage('The item changed. Select it again.');
+      return;
+    }
+    sending.current = true;
+    const sequence = ++shareSequence.current;
+    setBusy(true);
+    try {
+      const result = await createPublicLink(current.type, current.id, new Date(Date.now() + 86400000).toISOString());
+      queryClient.invalidateQueries({ queryKey: ['shares', current.type, current.id] });
+      if (sequence !== shareSequence.current) return;
+      setLink(whatsappUrl(current.name, result.url));
+      if (mic.current) speak('Your link is ready. Open WhatsApp to choose a chat and send it.');
+      setMessage('Link created. Say “Hey Drive, open WhatsApp” or tap below. Choose ' +
+        (pending.recipient || 'a chat') + ' and press Send in WhatsApp.');
+    } catch (error) {
+      if (sequence === shareSequence.current) setMessage(getErrorMessage(error));
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function run(transcript) {
+    const command = parseCommand(transcript);
+    if (!command) return;
+    if (command.action === 'stop') return mute();
+    if (tasks.working && command.action !== 'cancel') return;
+    if (sending.current) return;
+    const request = ++lookup.current;
+    if (command.action === 'closePreview') return drive.current?.closePreview();
+    if (document.querySelector('dialog[open], .dialog-backdrop')) return;
+    if (command.action === 'choose') {
+      if (choices[command.index]) enterFolder(choices[command.index]);
+      return;
+    }
+    setChoices([]);
+    if (command.action === 'confirm') return confirm();
+    if (command.action === 'whatsapp') {
+      if (!pending || !link) return setMessage('First ask to share a file or folder on WhatsApp.');
+      window.open(link, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setPending(null);
+    setLink('');
+    setMessage('');
+    if (tasks.handleTask(command)) return;
+    tasks.clear();
+    if (command.action === 'launch') {
+      window.open(command.url, '_blank', 'noopener,noreferrer');
+      setVisible(true);
+      setMessage('If the new tab did not open, allow popups for CloudSpace.');
+      return;
+    }
+    if (command.action === 'cancel') return;
+    if (command.action === 'navigate') {
+      setVisible(false);
+      return navigate(command.path);
+    }
+    if (command.action === 'search') return navigate('/search?q=' + encodeURIComponent(command.query));
+    if (command.action === 'back') return navigate(window.history.state?.idx > 0 ? -1 : '/drive');
+    setVisible(true);
+    if (command.action === 'help') return setMessage('Try “Hey Drive, open folder Projects” or “Hey Drive, search for report”.');
+    const view = drive.current;
+    const matches = view ? matchItems(command, view.items, view.selected) : [];
+    if (command.action === 'open' && !command.selected && command.type !== 'file' &&
+      (!matches.length || (matches.length > 1 && matches.every(item => item.type === 'folder')))) {
+      return findFolder(command.name, request);
+    }
+    if (!view) return setMessage('Open a Drive folder or file list first.');
+    if (matches.length !== 1) {
+      return setMessage(matches.length ? 'Multiple matches. Select one item and say “Hey Drive, open this”.'
+        : 'Select one item or say its name as shown in this list.');
+    }
+    const item = matches[0];
+    if (command.action === 'open') {
+      view.open(item);
+      setVisible(false);
+      return;
+    }
+    if (item.share) return setMessage('Only the owner can create a public link.');
+    setPending({ ...item, recipient: command.recipient });
+    if (mic.current) speak('Check the selected ' + item.type + '. Anyone with this link can view it for 24 hours. Confirm sharing or cancel.');
+  }
+
+  useLayoutEffect(() => { handle.current = run; });
+
+  function togglePanel() {
+    if (visible) {
+      tasks.clear();
+      shareSequence.current++;
+      lookup.current++;
+      setChoices([]);
+      setPending(null);
+      setLink('');
+      setMessage('');
+    }
+    setVisible(!visible);
+  }
+
+  return <>
+    <div className="flex shrink-0 items-center rounded-xl border border-slate-200">
+      <button type="button" className="icon-button" onClick={togglePanel} aria-expanded={visible} title="Hey Drive" aria-label="Drive voice assistant">
+        <AudioLines size={17} />
+      </button>
+      {supported && <button type="button" className={'icon-button' + (enabled ? ' !bg-red-100 !text-red-700' : '')}
+        onClick={enabled ? mute : unmute} title={enabled ? 'Mute Hey Drive' : 'Unmute Hey Drive and remember on this browser'}
+        aria-label={enabled ? 'Mute Hey Drive' : 'Unmute Hey Drive'} aria-pressed={enabled}>
+        {enabled ? <Mic size={17} /> : <MicOff size={17} />}
+      </button>}
+    </div>
+    {visible && <section aria-label="Hey Drive" className="absolute right-2 top-full mt-2 max-h-[75dvh] w-[min(360px,calc(100vw-16px))] space-y-3 overflow-auto rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-800 shadow-xl sm:right-6">
+      <div className="flex items-center gap-2">
+        <Volume2 size={18} className="text-brand-600"/><strong>Hey Drive</strong>
+        <button type="button" className="icon-button ml-auto" onClick={togglePanel} aria-label="Close assistant"><X size={16}/></button>
+      </div>
+      <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={welcome} onChange={event => {
+        const enabled = event.target.checked;
+        setWelcome(enabled);
+        try { localStorage.setItem('drive-welcome', enabled ? 'on' : 'off'); } catch { /* Session only. */ }
+        greeted.current = true;
+        if (enabled) speak('Welcome, ' + name + '!');
+        else window.speechSynthesis?.cancel();
+      }}/> Speak my welcome</label>
+      {supported ? <>
+        <p className="text-xs leading-5 text-slate-600">Unmute once to listen whenever this app is visible. Your browser may process speech online. Say “Hey Drive” before each command.</p>
+        <button type="button" className={enabled ? 'btn-danger w-full' : 'btn-primary w-full'} onClick={enabled ? mute : unmute}>
+          {enabled ? <><MicOff size={16}/> {listening ? 'Listening · Mute' : 'Starting · Mute'}</> : <><Mic size={16}/> Unmute</>}
+        </button>
+      </> : <p>Voice input is unavailable here. Use Chrome or type below.</p>}
+      {!tasks.draft && !tasks.answer && !tasks.working && !pending && <div className="text-xs leading-6 text-slate-600">
+        <p>“Hey Drive, open folder Projects”</p>
+        <p>“Create a PDF about solar energy”</p>
+        <p>“Ask Claude to explain gravity”</p>
+        <p>“Summarize this file”</p>
+        <p>“Create folder Research”</p>
+      </div>}
+      <form className="flex items-center gap-1" onSubmit={event => {
+        event.preventDefault();
+        if (input.trim()) run(/^hey[\s,]+drive\b/i.test(input) ? input : 'Hey Drive ' + input);
+        setInput('');
+      }}>
+        <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2" aria-label="Drive command" placeholder="Type a command" value={input} onChange={event => setInput(event.target.value)} />
+        <button className="icon-button" disabled={busy || tasks.working} aria-label="Run command"><Send size={17}/></button>
+      </form>
+      {tasks.working && <p role="status">Working on your request…</p>}
+      {tasks.draft && <div className="space-y-2 rounded-xl bg-blue-50 p-3 text-xs leading-5">
+        <strong>Send this question to {tasks.draft.label}?</strong>
+        <p className="break-words">{tasks.draft.question}</p>
+        {tasks.draft.format && <p>Save the result as {tasks.draft.format === 'pdf' ? 'a PDF' : 'text'} in {tasks.draft.destination || (location.pathname.startsWith('/drive/folder/') ? 'this folder' : 'My Drive')}.</p>}
+        <p>Say “Hey Drive, confirm request” or cancel.</p>
+        <div className="flex gap-3">
+          <button type="button" className="btn-primary" onClick={() => run('Hey Drive confirm request')}>Confirm request</button>
+          <button type="button" onClick={() => run('Hey Drive cancel')}>Cancel</button>
+        </div>
+      </div>}
+      {tasks.answer && <article className="space-y-2 rounded-xl bg-slate-50 p-3 text-xs leading-5">
+        <span className="text-brand-600">{tasks.answer.label}</span>
+        <h3 className="break-words font-bold">{tasks.answer.title}</h3>
+        <p className="max-h-44 overflow-auto whitespace-pre-wrap break-words">{tasks.answer.text}</p>
+        {tasks.answer.source && <a className="block text-brand-600 underline" href={tasks.answer.source} target="_blank" rel="noreferrer">Read source</a>}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-secondary" disabled={tasks.working} onClick={() => run('Hey Drive save as PDF')}>Save PDF</button>
+          <button className="btn-secondary" disabled={tasks.working} onClick={() => run('Hey Drive save as text')}>Save text</button>
+        </div>
+      </article>}
+      {pending && !link && <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs leading-5" role="status">
+        <p className="break-words">Anyone with the link can view <strong>{pending.name}</strong>{pending.type === 'folder' ? ' and its contents' : ''} for 24 hours.</p>
+        {pending.recipient && <p>Choose <strong>{pending.recipient}</strong> yourself in WhatsApp.</p>}
+        <p>Say “Hey Drive, confirm share” or “Hey Drive, cancel”.</p>
+        <div className="flex gap-3"><button type="button" className="btn-primary" disabled={busy} onClick={confirm}>{busy ? 'Creating…' : 'Create link'}</button>
+          <button type="button" disabled={busy} onClick={() => run('Hey Drive cancel')}>Cancel</button></div>
+      </div>}
+      {message && <p role="status" className="break-words text-xs leading-5">{message}</p>}
+      {choices.map((path, index) => <button type="button" className="block w-full rounded-lg bg-slate-100 p-2 text-left text-xs" key={path.at(-1).id} onClick={() => enterFolder(path)}>
+        {index + 1}. {path.map(entry => entry.name).join(' / ')}
+      </button>)}
+      {link && pending && <a href={link} target="_blank" rel="noopener noreferrer" className="btn-primary w-full">Open WhatsApp</a>}
+    </section>}
+  </>;
+}

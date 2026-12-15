@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import DriveAssistant from './DriveAssistant';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
 import {
@@ -27,7 +28,8 @@ const navigation = [
 
 export default function ProtectedLayout() {
   const { user, logout } = useAuth();
-  const { data: profile, error: profileError } = useProfile();
+  const { data: profile, error: profileError, isLoading: loadingProfile } = useProfile();
+  const drive = useRef(null);
   const { folderId } = useParams();
   const { uploads, startUploads, cancel, clearCompleted } = useUpload(folderId, profile);
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
@@ -54,11 +56,14 @@ export default function ProtectedLayout() {
     } else if (location.pathname !== '/search' && search) {
       setSearch('');
     }
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (search.trim()) navigate(`/search?q=${encodeURIComponent(search.trim())}`);
+      if (search.trim()) {
+        const target = `/search?q=${encodeURIComponent(search.trim())}`;
+        if (target !== location.pathname + location.search) navigate(target);
+      }
       else if (location.pathname === '/search') navigate('/drive');
     }, 300);
     return () => window.clearTimeout(timer);
@@ -140,6 +145,7 @@ export default function ProtectedLayout() {
             <kbd className="hidden sm:inline-flex">⌘ K</kbd>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <DriveAssistant key={user.uid} userId={user.uid} drive={drive} name={userName} ready={!loadingProfile} />
             <BackgroundButton compact />
             <div className="view-switch hidden sm:flex" aria-label="Display mode">
               <button type="button" aria-label="Grid view" aria-pressed={view === 'grid'} onClick={() => changeView('grid')} className={view === 'grid' ? 'view-active' : ''}><LayoutGrid size={16} /></button>
@@ -152,7 +158,7 @@ export default function ProtectedLayout() {
             </div>
           </div>
         </header>
-        <main className="page-content"><Outlet context={{ view, changeView, onUpload: open, profile }} /></main>
+        <main className="page-content"><Outlet context={{ view, changeView, onUpload: open, profile, drive }} /></main>
       </div>
       {isDragActive && <div className="drop-overlay"><div className="drop-overlay-card"><Upload size={28} /><strong>Drop to upload</strong><span>Your files will be added to this folder</span></div></div>}
       {uploads.length > 0 && <UploadTray uploads={uploads} cancel={cancel} clearCompleted={clearCompleted} />}

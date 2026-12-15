@@ -29,7 +29,9 @@ app.get('/health', (req, res) => res.json({
   success: true, message: 'Service is healthy',
   data: {
     commit: process.env.RENDER_GIT_COMMIT?.slice(0, 12) || null,
-    emailConfigured: emailConfigured()
+    emailConfigured: emailConfigured(),
+    openaiConfigured: Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL),
+    claudeConfigured: Boolean(process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_MODEL)
   }
 }));
 app.use('/api/v1', rateLimit({

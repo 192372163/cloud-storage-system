@@ -1,6 +1,6 @@
 # Firebase Cloud Storage API
 
-A Node.js 18+ Express REST API for a user-owned cloud file system. Firebase Authentication verifies client-issued ID tokens; Cloud Firestore stores all user, file, folder, and share metadata; Cloudinary stores file bytes. All API routes are under `/api/v1`.
+A Node.js 22+ Express REST API for a user-owned cloud file system. Firebase Authentication verifies client-issued ID tokens. Cloud Firestore stores user, file, folder, and share metadata. Cloudinary stores file bytes. All API routes are under `/api/v1`.
 
 The backend does not create passwords, sign JWTs, or implement Firebase client sign-in. Clients sign up/sign in with Firebase Authentication and send `Authorization: Bearer <Firebase ID token>`. Firestore rules deny direct client access; the server uses the Firebase Admin SDK.
 
@@ -35,6 +35,21 @@ The backend does not create passwords, sign JWTs, or implement Firebase client s
    changing or losing it makes previously encrypted uploads unreadable.
 
 The server initializes Firebase Admin before listening. `GET /health` is a liveness check and does not depend on Firebase. The first authenticated API request creates `users/{uid}` if needed; `GET /api/v1/auth/profile` also returns that profile.
+
+## Hey Drive
+
+Sign in and open the waveform icon. Type a command or unmute and start each spoken command with “Hey Drive”. Listening pauses in hidden tabs. The browser may process speech online. Mute is remembered per account on this browser.
+
+- “Create folder Research” creates and opens the folder under the current location.
+- “List files in Research” lists the contents. “Open Reports inside Work” navigates to a nested folder.
+- “Create a PDF about solar energy in folder Research” previews a Wikipedia lookup. Say “Confirm request” to send the question and save the answer. Wikipedia excerpts include a source and license.
+- “Summarize this file” reads a selected text file or selectable PDF. “Ask file Report about revenue” returns matching passages. These tools use CloudSpace extraction without sending documents to AI providers.
+- “Ask ChatGPT to explain gravity and save it as a PDF” and “Ask Claude to explain gravity” use the named API after confirmation. “Open Claude” and “Open ChatGPT” simply open the corresponding website.
+- “Save as text” or “Save as PDF” stores an answer. “Write a note Finish the slides” saves a text note. The default is the current Drive folder or My Drive. People who have access to the destination may see saved items.
+
+The server exposes stateless MCP over HTTP POST at `/api/v1/mcp`. Each request uses the signed-in user's Firebase bearer token and the existing access rules. Voice commands select tools directly. Model output is treated as text and never executes actions. External chat clients would need compatible authentication. A ChatGPT or Claude website login does not supply API credentials.
+
+Set `OPENAI_API_KEY` and `OPENAI_MODEL` or `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` on the API server for optional provider access. Use a model ID available to that API account. Configured providers are available to authenticated users and may incur usage charges. Never place keys in client-side variables. Regular uploads and generated documents require the same stable backend encryption key. Do not replace an existing key.
 
 ## Screen sharing between devices
 

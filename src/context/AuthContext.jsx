@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GoogleAuthProvider,
@@ -20,6 +21,8 @@ const configurationMessage = 'Add your Firebase web app values to the VITE_FIREB
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const queryClient = useQueryClient();
+  const activeUid = useRef(null);
   const [loading, setLoading] = useState(true);
   const [redirectError, setRedirectError] = useState('');
   const redirectResult = useRef(null);
@@ -43,6 +46,9 @@ export function AuthProvider({ children }) {
     });
     // Only the auth observer decides when session restoration has finished.
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      const uid = nextUser?.uid ?? null;
+      if (activeUid.current !== null && activeUid.current !== uid) queryClient.clear();
+      activeUid.current = uid;
       setUser(nextUser);
       setLoading(false);
     });
@@ -50,7 +56,7 @@ export function AuthProvider({ children }) {
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [queryClient]);
 
   const value = useMemo(() => ({
     user,
@@ -101,7 +107,7 @@ export function AuthProvider({ children }) {
     logout: () => auth ? signOut(auth) : Promise.resolve()
   }), [user, loading, redirectError]);
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider key={user?.uid ?? 'guest'} value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

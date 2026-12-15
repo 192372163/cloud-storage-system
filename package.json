@@ -5,7 +5,7 @@
   "type": "module",
   "description": "A production-style cloud storage REST API",
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node server.js",
@@ -19,6 +19,7 @@
     "preview:web": "vite preview"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@tanstack/react-query": "^5.62.7",
     "axios": "^1.7.9",
     "cloudinary": "^2.5.1",
@@ -26,20 +27,22 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
-    "firebase": "^11.1.0",
+    "firebase": "^13.5.1",
     "firebase-admin": "^13.0.2",
     "helmet": "^8.0.0",
     "joi": "^17.13.3",
     "lucide-react": "^0.468.0",
     "morgan": "^1.10.0",
     "multer": "^2.0.2",
-    "nodemailer": "^7.0.13",
-    "pdfjs-dist": "4.2.67",
+    "nodemailer": "^10.6.7",
+    "pdfjs-dist": "^4.10.38",
+    "pdfkit": "^0.17.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-dropzone": "^14.3.5",
     "react-hot-toast": "^2.4.1",
-    "react-router-dom": "^6.28.1"
+    "react-router-dom": "^7.18.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

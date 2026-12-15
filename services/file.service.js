@@ -496,13 +496,12 @@ export async function getActivity(ownerId, limit = 50) {
   return snapshot.docs.map(documentData);
 }
 
-export async function summarizeFile(file) {
-  if (file.summary) return { summary: file.summary, cached: true };
+export async function documentText(file, readEncrypted = decryptRemoteFile) {
   const isPdf = file.mimeType === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
-  if (!isPdf && !(file.mimeType || '').startsWith('text/')) {
-    return { summary: 'Automatic summaries are available for PDF and plain-text files. Scanned PDFs require OCR, which is not supported yet.', cached: false };
+  if (!isPdf && !file.mimeType?.startsWith('text/')) {
+    throw new AppError('Choose a text file or a PDF with selectable text.', 415, 'UNSUPPORTED_DOCUMENT');
   }
-  let buffer = await decryptRemoteFile(file);
+  let buffer = await readEncrypted(file);
   if (!buffer) {
     const response = await fetch(storageService.getUrl(
       file.cloudinaryPublicId,
@@ -523,7 +522,16 @@ export async function summarizeFile(file) {
   } else {
     text = buffer.toString('utf8');
   }
-  const summary = summarizeText(text);
+  return text;
+}
+
+export async function summarizeFile(file) {
+  if (file.summary) return { summary: file.summary, cached: true };
+  const isPdf = file.mimeType === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf');
+  if (!isPdf && !file.mimeType?.startsWith('text/')) {
+    return { summary: 'Automatic summaries are available for PDF and plain-text files. Scanned PDFs require OCR, which is not supported yet.', cached: false };
+  }
+  const summary = summarizeText(await documentText(file));
   if (!summary) {
     return {
       summary: isPdf

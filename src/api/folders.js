@@ -1,5 +1,9 @@
 import { api, dataOf } from './client';
 
+export async function navigationFolders() {
+  return dataOf(await api.get('/folders/navigation'));
+}
+
 export async function getFolderContents(folderId) {
   return dataOf(await api.get('/folders/contents', { params: folderId ? { folderId } : {} }));
 }

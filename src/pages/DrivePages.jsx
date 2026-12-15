@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
@@ -32,7 +32,7 @@ export default function DrivePage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { folderId } = useParams();
-  const { view, changeView, onUpload } = useOutletContext();
+  const { view, changeView, onUpload, drive } = useOutletContext();
   const path = location.pathname;
   const isDrive = path.startsWith('/drive');
   const isTrash = path === '/trash';
@@ -178,6 +178,13 @@ export default function DrivePage() {
     else if (action === 'restore') notifyMutation('Item restored', () => actions.restore.mutateAsync({ item }));
     else if (action === 'purge') setActiveDialog('purge');
   };
+
+  useLayoutEffect(() => {
+    drive.current = isTrash || isActivity || loading || error ? null : {
+      items, selected, open: item => runItemAction('open', item), closePreview: () => setPreviewItem(null)
+    };
+    return () => { drive.current = null; };
+  });
 
   const toggleSelected = (item) => setSelected((current) => current.some((selectedItem) => selectedItem.id === item.id)
     ? current.filter((selectedItem) => selectedItem.id !== item.id)

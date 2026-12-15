@@ -7,6 +7,7 @@ import { createFolderSchema, folderIdParamSchema, moveSchema, listQuerySchema, r
 
 const router = Router();
 router.use(authenticate);
+router.get('/navigation', controller.navigation);
 
 router.get('/contents', validate(listQuerySchema, 'query'), controller.contents);
 router.post('/', validate(createFolderSchema), controller.create);

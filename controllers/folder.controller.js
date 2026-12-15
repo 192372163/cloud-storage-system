@@ -8,6 +8,10 @@ export const create = asyncHandler(async (req, res) => {
   respond(res, 'Folder created', folder, 201);
 });
 
+export const navigation = asyncHandler(async (req, res) => {
+  respond(res, 'Folder names retrieved', await folderService.navigationFolders(req.user.uid));
+});
+
 export const contents = asyncHandler(async (req, res) => {
   const { folderId = null } = req.query;
   if (folderId) await requireAccess('folder', folderId, req.user.uid, 'viewer');
