@@ -1,8 +1,21 @@
+import { shareDraft } from '../src/utils/shareDraft.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildShareEmailMessage, deliverEmail, isSmtpConfigured, sendShareEmail, usesTestSender } from '../services/email.service.js';
 import { config } from '../config/env.js';
 import { publicShareSchema } from '../validators/schemas.js';
+
+test('Gmail and mail app drafts preserve addresses and links without adding headers', () => {
+  const email = 'test+folder@example.com';
+  const body = 'Edit\nhttps://example.com/invite/123?a=1&b=2';
+  const draft = shareDraft(email, 'Reports & notes\r\nBcc: test', body);
+  for (const link of [draft.gmail, draft.mail]) {
+    const url = new URL(link);
+    assert.equal(url.searchParams.get('body'), body);
+    assert.equal(url.searchParams.get('to') || decodeURIComponent(url.pathname), email);
+    assert.doesNotMatch(url.searchParams.get('su') || url.searchParams.get('subject'), /[\r\n]/);
+  }
+});
 
 test('public link invitations validate one recipient', () => {
   for (const email of ['bad', 'a@example.com,b@example.com', 'a@example.com\r\nBcc: b@example.com']) {
@@ -69,7 +82,10 @@ test('HTTP email delivery requires provider acceptance', async (t) => {
   assert.deepEqual(await sendShareEmail(invitation), { emailSent: true });
   config.smtp.from = 'CloudSpace <onboarding@resend.dev>';
   assert.equal(usesTestSender(), true);
-  for (const [status, expected] of [[403, /verified sending domain/], [401, /authenticate/], [429, /sending limit/], [500, /rejected/]]) {
+  globalThis.fetch = () => assert.fail('Test sender should be skipped');
+  assert.deepEqual(await sendShareEmail(invitation), { emailSent: false });
+  config.smtp.from = 'sender@example.com';
+  for (const [status, expected] of [[403, /rejected/], [401, /authenticate/], [429, /sending limit/], [500, /rejected/]]) {
     globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ message: 'private details' }) });
     const result = await sendShareEmail(invitation);
     assert.equal(result.emailSent, false);

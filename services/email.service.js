@@ -129,6 +129,7 @@ export async function deliverEmail(message) {
 }
 
 export async function sendShareEmail(options) {
+  if (usesTestSender() || !emailConfigured()) return { emailSent: false };
   try {
     await deliverEmail(buildShareEmailMessage(options));
     return { emailSent: true };

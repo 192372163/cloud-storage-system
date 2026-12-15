@@ -1,3 +1,4 @@
+import { shareDraft } from '../utils/shareDraft';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
@@ -515,6 +516,13 @@ function MoveDialog({ open, onClose, item, bulkItems, action, onSubmit }) {
   </Dialog>;
 }
 
+function DraftActions({ draft }) {
+  return <>
+    <a className="btn-primary" href={draft.gmail} target="_blank" rel="noopener noreferrer"><Mail size={15}/> Compose in Gmail</a>
+    <a className="btn-secondary" href={draft.mail}>Use email app</a>
+  </>;
+}
+
 function ShareDialog({ open, item, onClose }) {
   const queryClient = useQueryClient();
   const resourceType = item?.type || 'file';
@@ -522,6 +530,7 @@ function ShareDialog({ open, item, onClose }) {
   const [email, setEmail] = useState('');
   const [emailLinkTo, setEmailLinkTo] = useState('');
   const [draft, setDraft] = useState(null);
+  const [publicDraft, setPublicDraft] = useState(null);
   const [permission, setPermission] = useState('viewer');
   const [expires, setExpires] = useState('');
   const [link, setLink] = useState('');
@@ -535,6 +544,7 @@ function ShareDialog({ open, item, onClose }) {
       recipient
     );
     const url = result.url;
+    setPublicDraft(null);
     setLink(url);
     await queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item.id] });
     return result;
@@ -552,17 +562,16 @@ function ShareDialog({ open, item, onClose }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const { url, emailSent, deliveryIssue } = await generateLink(emailLinkTo.trim());
+      const { url, share, emailSent, deliveryIssue } = await generateLink(emailLinkTo.trim());
       if (emailSent) {
         setEmailLinkTo('');
         toast.success('View-only link sent');
         return;
       }
-      const subject = encodeURIComponent(`${item.name} is shared with you`);
-      const body = encodeURIComponent(`I shared "${item.name}" with you. Open this view-only link:\n\n${url}`);
-      window.location.href = `mailto:${encodeURIComponent(emailLinkTo.trim())}?subject=${subject}&body=${body}`;
+      const body = `I shared "${item.name}" with you. Open this view-only link:\n\n${url}`;
+      setPublicDraft({ id: share.id, email: emailLinkTo.trim(), issue: deliveryIssue,
+        ...shareDraft(emailLinkTo.trim(), item.name, body) });
       setEmailLinkTo('');
-      toast(deliveryIssue || 'Automatic delivery unavailable. Send the draft or copy the link.');
     } catch (error) { toast.error(getErrorMessage(error)); }
     finally { setBusy(false); }
   };
@@ -579,14 +588,13 @@ function ShareDialog({ open, item, onClose }) {
           ? `Invitation sent to ${recipientEmail} with ${permission} access`
           : `Access granted to ${recipientEmail} with ${permission} permission`);
       } else {
-        const subject = encodeURIComponent(`${item.name} is shared with you`);
         const message = result.pending
           ? `You are invited to ${permission === 'editor' ? 'edit' : 'view'} "${item.name}" in Cloudspace. Sign in or create an account using ${recipientEmail}, verify that email address, then open this invitation (expires in 7 days):\n\n${result.invitationUrl}`
           : `${permission === 'editor' ? 'Editor' : 'Viewer'} access to "${item.name}" in Cloudspace has been granted to ${recipientEmail}.\n\nOpen Cloudspace: ${result.invitationUrl}`;
         setDraft({
           id: result.share.id, email: recipientEmail, permission,
           issue: result.deliveryIssue, url: result.invitationUrl, pending: result.pending,
-          href: `mailto:${encodeURIComponent(recipientEmail)}?subject=${subject}&body=${encodeURIComponent(message)}`
+          ...shareDraft(recipientEmail, item.name, message)
         });
       }
       refresh();
@@ -597,6 +605,10 @@ function ShareDialog({ open, item, onClose }) {
     try {
       await sharesApi.revokeShare(shareId);
       setDraft(current => current?.id === shareId ? null : current);
+      if (publicDraft?.id === shareId) {
+        setPublicDraft(null);
+        setLink('');
+      }
       toast.success('Access revoked');
       refresh();
     }
@@ -606,7 +618,7 @@ function ShareDialog({ open, item, onClose }) {
     const url = share.url || (resourceType === 'file'
       ? `${window.location.origin}/api/v1/shares/public/${share.token}/download/${item.id}`
       : `${window.location.origin}/s/${share.token}`);
-    try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setLink(url); }
+    try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setPublicDraft(null); setLink(url); }
     catch (error) { toast.error(getErrorMessage(error)); }
   };
   return <Dialog open={open} onClose={onClose} title={`Share “${item?.name || ''}”`} description="Send an email invitation with the permission you choose, or create a view-only public link." wide>
@@ -614,15 +626,16 @@ function ShareDialog({ open, item, onClose }) {
       <form onSubmit={submitUser} className="share-invite">
         <input type="email" className="text-field flex-1" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Recipient email address" required />
         <select className="select-field" value={permission} onChange={(event) => setPermission(event.target.value)} aria-label="Permission"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
-        <button className="btn-primary" type="submit" disabled={busy}><Mail size={15} /> Send invitation</button>
+        <button className="btn-primary" type="submit" disabled={busy}><Mail size={15} /> {busy ? 'Please wait…' : 'Invite'}</button>
       </form>
       {draft ? <div role="status" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
-        <p className="font-semibold">{draft.pending ? 'Invitation saved' : 'Access granted'} · Email delivery unconfirmed</p>
+        <p className="font-semibold">{draft.pending ? 'Invitation saved' : 'Access granted'} · {draft.issue ? 'Delivery unconfirmed' : 'Email not sent yet'}</p>
+        <p>Open a draft below, review it and press Send.</p>
         <p>{draft.issue} Send this link to <strong className="break-all">{draft.email}</strong> for {draft.permission} access.
           {draft.pending && ' Only the invited address can accept it. The link expires in 7 days.'}</p>
         <input className="text-field w-full" aria-label="Private invitation link" readOnly value={draft.url} onFocus={event => event.target.select()} />
         <div className="flex flex-wrap gap-2">
-          <a className="btn-primary" href={draft.href}><Mail size={15}/> Open email draft</a>
+          <DraftActions draft={draft} />
           <button type="button" className="btn-secondary" onClick={async () => {
             try { await navigator.clipboard.writeText(draft.url); toast.success('Private link copied'); }
             catch { toast.error('Select the invitation link and copy it manually.'); }
@@ -637,7 +650,11 @@ function ShareDialog({ open, item, onClose }) {
           <input type="email" className="text-field min-w-0 flex-1" value={emailLinkTo} onChange={(event) => setEmailLinkTo(event.target.value)} placeholder="Recipient email address" required />
           <button type="submit" className="btn-secondary" disabled={busy}><Mail size={15} /> Email view-only link</button>
         </form>
-        <p className="mt-2 text-xs leading-4 text-slate-500">Anyone with this link can view the {resourceType}. If automatic delivery is unavailable, send the draft from your email app.</p>
+        {publicDraft && <div role="status" className="mt-3 space-y-2 text-xs">
+          <p className="break-all">{publicDraft.issue} Open the draft for {publicDraft.email} and press Send.</p>
+          <div className="flex flex-wrap gap-2"><DraftActions draft={publicDraft}/></div>
+        </div>}
+        <p className="mt-2 text-xs leading-4 text-slate-500">Anyone with this link can view the {resourceType}.</p>
       </div>
       <div><h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">People with access</h3>
         {shares.isLoading ? <div className="py-4 text-center text-xs text-slate-400">Loading access…</div> : shares.error ? <p className="text-xs text-rose-600">{getErrorMessage(shares.error)}</p> : (shares.data || []).length === 0 ? <p className="rounded-lg bg-slate-50 p-4 text-center text-xs text-slate-400">No one else has access yet.</p> :
