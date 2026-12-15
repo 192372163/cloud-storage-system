@@ -16,6 +16,8 @@ export function parseCommand(transcript) {
   if (!match) return null;
   const text = match[1].replace(/[.!?]+$/, '').trim();
   const key = normalize(text);
+  if (['', 'hi', 'hello', 'are you there', 'are you listening'].includes(key)) return { action: 'wake' };
+  if (['how does mcp work', 'how mcp works', 'how do you work'].includes(key)) return { action: 'explainTools' };
   const task = taskCommand(text);
   if (task) return task;
   if (key === 'confirm request') return { action: 'confirmRequest' };

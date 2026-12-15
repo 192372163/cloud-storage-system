@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../src/utils/driveCommands.js';
 
+test('wake phrase and MCP questions stay local', () => {
+  assert.equal(parseCommand('Hey, Drive!').action, 'wake');
+  assert.equal(parseCommand('Hey Drive, are you listening?').action, 'wake');
+  assert.equal(parseCommand('Hey Drive, how does MCP work?').action, 'explainTools');
+  assert.equal(parseCommand('confirm request'), null);
+  assert.equal(parseCommand('open folder Research'), null);
+});
+
 test('persistent voice controls recognize mute, close preview and numbered choices', () => {
   assert.equal(parseCommand('Hey Drive mute').action, 'stop');
   assert.equal(parseCommand('Hey Drive close preview').action, 'closePreview');

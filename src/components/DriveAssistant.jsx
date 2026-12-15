@@ -10,14 +10,6 @@ import { navigationFolders } from '../api/folders';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../utils/driveCommands';
 
 
-function speak(text) {
-  if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'en-IN';
-  window.speechSynthesis.speak(utterance);
-}
-
 export default function DriveAssistant({ drive, name, ready, userId }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,7 +23,8 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   const [visible, setVisible] = useState(false);
 
   const [input, setInput] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, displayMessage] = useState('');
+  const followUp = useRef(0);
   const [pending, setPending] = useState(null);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
@@ -39,17 +32,20 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     try { return localStorage.getItem('drive-welcome') !== 'off'; } catch { return true; }
   });
 
-  const { enabled, listening, toggle, mic, supported } = useDriveVoice(userId, handle, error => {
+  const { enabled, listening, toggle, speak, silence, speaking, supported } = useDriveVoice(userId, handle, error => {
     setMessage(error);
     setVisible(true);
   });
-  const tasks = useAssistantTasks({
-    drive, setVisible, setMessage, speak: text => { if (mic.current) speak(text); }
-  });
+  function setMessage(text) {
+    displayMessage(text);
+    if (text) speak(text.slice(0, 280));
+  }
+  const tasks = useAssistantTasks({ drive, setVisible, setMessage, speak });
 
   function mute() {
     lookup.current++;
-    window.speechSynthesis?.cancel();
+    followUp.current = 0;
+    greeted.current = true;
     toggle(false);
   }
 
@@ -62,31 +58,30 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     if (!ready || !welcome || greeted.current) return undefined;
     const greet = () => {
       if (greeted.current || document.hidden) return;
-      greeted.current = true;
-      speak('Welcome, ' + name + '!');
+      speak('Welcome, ' + name + '!' + (enabled ? ' Say Hey Drive when you need me.' : ''), true,
+        () => { greeted.current = true; });
     };
     // Some browsers block audible playback until the first interaction.
-    const timer = window.setTimeout(() => {
-      if (greeted.current || document.hidden) return;
-      if (navigator.userActivation?.hasBeenActive !== false) greet();
-      else if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
-        const welcomeSpeech = new SpeechSynthesisUtterance('Welcome, ' + name + '!');
-        welcomeSpeech.lang = 'en-IN';
-        welcomeSpeech.onstart = () => { greeted.current = true; };
-        window.speechSynthesis.speak(welcomeSpeech);
-      }
-    }, 150);
+    const timer = window.setTimeout(greet, 150);
+    document.addEventListener('visibilitychange', greet);
     window.addEventListener('pointerdown', greet);
     window.addEventListener('keydown', greet);
     return () => {
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', greet);
       window.removeEventListener('pointerdown', greet);
       window.removeEventListener('keydown', greet);
     };
-  }, [ready, name, welcome]);
+  }, [ready, name, welcome, enabled]);
 
   useEffect(() => {
-    const hide = () => { if (document.hidden) lookup.current++; };
+    const hide = () => {
+      if (document.hidden) {
+        lookup.current++;
+        followUp.current = 0;
+        silence();
+      }
+    };
     const escape = event => {
       if (event.key === 'Escape') {
         tasks.clear();
@@ -120,6 +115,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   }, [location.key]);
 
   function enterFolder(path) {
+    speak('Opening ' + path.at(-1).name);
     setChoices([]);
     setVisible(false);
     navigate('/drive/folder/' + path.at(-1).id, { state: { breadcrumbs: path } });
@@ -162,7 +158,6 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
       queryClient.invalidateQueries({ queryKey: ['shares', current.type, current.id] });
       if (sequence !== shareSequence.current) return;
       setLink(whatsappUrl(current.name, result.url));
-      if (mic.current) speak('Your link is ready. Open WhatsApp to choose a chat and send it.');
       setMessage('Link created. Say “Hey Drive, open WhatsApp” or tap below. Choose ' +
         (pending.recipient || 'a chat') + ' and press Send in WhatsApp.');
     } catch (error) {
@@ -176,7 +171,17 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   function run(transcript) {
     const command = parseCommand(transcript);
     if (!command) return;
+    followUp.current = 0;
     if (command.action === 'stop') return mute();
+    if (command.action === 'wake') {
+      followUp.current = Date.now() + 12000;
+      setVisible(true);
+      return setMessage('Yes, ' + name + '? How can I help?');
+    }
+    if (command.action === 'explainTools') {
+      setVisible(true);
+      return setMessage('I match your command to a Drive tool. MCP connects me to your signed-in account to read files, create folders or save answers. I ask before sending a topic to another service.');
+    }
     if (tasks.working && command.action !== 'cancel') return;
     if (sending.current) return;
     const request = ++lookup.current;
@@ -204,13 +209,20 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
       setMessage('If the new tab did not open, allow popups for CloudSpace.');
       return;
     }
-    if (command.action === 'cancel') return;
+    if (command.action === 'cancel') return speak('Cancelled.');
     if (command.action === 'navigate') {
+      speak('Opening ' + (command.path === '/drive' ? 'My Drive' : command.path.slice(1).replaceAll('-', ' ')));
       setVisible(false);
       return navigate(command.path);
     }
-    if (command.action === 'search') return navigate('/search?q=' + encodeURIComponent(command.query));
-    if (command.action === 'back') return navigate(window.history.state?.idx > 0 ? -1 : '/drive');
+    if (command.action === 'search') {
+      speak('Searching for ' + command.query);
+      return navigate('/search?q=' + encodeURIComponent(command.query));
+    }
+    if (command.action === 'back') {
+      speak('Going back.');
+      return navigate(window.history.state?.idx > 0 ? -1 : '/drive');
+    }
     setVisible(true);
     if (command.action === 'help') return setMessage('Try “Hey Drive, open folder Projects” or “Hey Drive, search for report”.');
     const view = drive.current;
@@ -226,16 +238,29 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     }
     const item = matches[0];
     if (command.action === 'open') {
+      speak('Opening ' + item.name);
       view.open(item);
       setVisible(false);
       return;
     }
     if (item.share) return setMessage('Only the owner can create a public link.');
     setPending({ ...item, recipient: command.recipient });
-    if (mic.current) speak('Check the selected ' + item.type + '. Anyone with this link can view it for 24 hours. Confirm sharing or cancel.');
+    speak('Check the selected ' + item.type + '. Anyone with this link can view it for 24 hours. Say Hey Drive, confirm share, or Hey Drive, cancel.');
   }
 
-  useLayoutEffect(() => { handle.current = run; });
+  useLayoutEffect(() => {
+    handle.current = transcript => {
+      if (Date.now() < followUp.current && !parseCommand(transcript)) {
+        followUp.current = 0;
+        const next = 'Hey Drive ' + transcript;
+        const command = parseCommand(next);
+        // Sensitive actions still require the full wake phrase.
+        if (['navigate', 'open', 'search', 'back', 'help', 'explainTools', 'stop', 'topic', 'cancel'].includes(command?.action)) return run(next);
+        return setMessage('Please repeat that command starting with Hey Drive.');
+      }
+      run(transcript);
+    };
+  });
 
   function togglePanel() {
     if (visible) {
@@ -271,13 +296,13 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
         setWelcome(enabled);
         try { localStorage.setItem('drive-welcome', enabled ? 'on' : 'off'); } catch { /* Session only. */ }
         greeted.current = true;
-        if (enabled) speak('Welcome, ' + name + '!');
-        else window.speechSynthesis?.cancel();
+        if (enabled) speak('Welcome, ' + name + '!', true);
+        else silence();
       }}/> Speak my welcome</label>
       {supported ? <>
-        <p className="text-xs leading-5 text-slate-600">Unmute once to listen whenever this app is visible. Your browser may process speech online. Say “Hey Drive” before each command.</p>
+        <p className="text-xs leading-5 text-slate-600">Unmute once to listen while the app is visible. Your browser may process speech online. Say “Hey Drive” and wait for my reply, or say the whole command together. Start changes and confirmations with “Hey Drive”.</p>
         <button type="button" className={enabled ? 'btn-danger w-full' : 'btn-primary w-full'} onClick={enabled ? mute : unmute}>
-          {enabled ? <><MicOff size={16}/> {listening ? 'Listening · Mute' : 'Starting · Mute'}</> : <><Mic size={16}/> Unmute</>}
+          {enabled ? <><MicOff size={16}/> {speaking ? 'Speaking · Mute' : listening ? 'Listening · Mute' : 'Starting · Mute'}</> : <><Mic size={16}/> Unmute</>}
         </button>
       </> : <p>Voice input is unavailable here. Use Chrome or type below.</p>}
       {!tasks.draft && !tasks.answer && !tasks.working && !pending && <div className="text-xs leading-6 text-slate-600">

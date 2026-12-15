@@ -110,7 +110,6 @@ export function useAssistantTasks({ drive, setMessage, setVisible, speak }) {
       queryClient.invalidateQueries({ queryKey: ['drive'] });
       if (generation.current !== id) return;
       setMessage('Saved ' + saved.name + ' in ' + (task.destination || (folderId ? 'this folder' : 'My Drive')) + '.');
-      speak('Saved to Drive.');
     } catch (error) {
       if (generation.current === id) setMessage(getErrorMessage(error));
     } finally {
@@ -128,7 +127,7 @@ export function useAssistantTasks({ drive, setMessage, setVisible, speak }) {
     } else if (command.action === 'topic') {
       setAnswer(null);
       setDraft({ ...command, label: providerNames[command.provider] });
-      speak('Review your question and confirm the request.');
+      speak('Send your question to ' + providerNames[command.provider] + '? Say Hey Drive, confirm request, or Hey Drive, cancel.');
     } else {
       if (command.action !== 'save') setAnswer(null);
       execute(command);

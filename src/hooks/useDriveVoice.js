@@ -11,9 +11,47 @@ export default function useDriveVoice(userId, handle, onError) {
   const [listening, setListening] = useState(false);
   const cancel = useRef(null);
   const mic = useRef(null);
+  const active = useRef(enabled);
+  const playback = useRef(null);
+  const controls = useRef(null);
+  const [speaking, setSpeaking] = useState(false);
+
+  function silence() {
+    playback.current = null;
+    window.speechSynthesis?.cancel();
+    setSpeaking(false);
+    controls.current?.resume();
+  }
+
+  function speak(text, greeting = false, onStart) {
+    if ((!greeting && !active.current) || !text || document.hidden ||
+        !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-IN';
+    playback.current = utterance;
+    window.speechSynthesis.cancel();
+    const finish = () => {
+      if (playback.current !== utterance) return;
+      playback.current = null;
+      setSpeaking(false);
+      controls.current?.resume();
+    };
+    utterance.onstart = () => {
+      if (playback.current !== utterance) return;
+      controls.current?.suspend();
+      setSpeaking(true);
+      onStart?.();
+    };
+    utterance.onend = utterance.onerror = finish;
+    try { window.speechSynthesis.speak(utterance); } catch { finish(); }
+  }
 
   function toggle(value) {
-    if (!value) cancel.current?.();
+    active.current = value;
+    if (!value) {
+      cancel.current?.();
+      silence();
+    }
     setEnabled(value);
     try { localStorage.setItem(key, value ? 'on' : 'off'); } catch { /* Session only. */ }
   }
@@ -41,7 +79,7 @@ export default function useDriveVoice(userId, handle, onError) {
     }
     function begin() {
       clearTimeout(timer);
-      if (!alive || document.hidden || mic.current) return;
+      if (!alive || document.hidden || mic.current || window.speechSynthesis?.speaking) return;
       const started = Date.now();
       try {
         const session = new Recognition();
@@ -78,6 +116,10 @@ export default function useDriveVoice(userId, handle, onError) {
         fail('Voice input could not start. Unmute to retry or type below.');
       }
     }
+    controls.current = { suspend, resume: () => {
+      clearTimeout(timer);
+      if (alive) timer = setTimeout(begin, 180);
+    } };
     function visibility() {
       if (document.hidden) suspend();
       else begin();
@@ -89,6 +131,7 @@ export default function useDriveVoice(userId, handle, onError) {
     queueMicrotask(begin);
     return () => {
       disable();
+      controls.current = null;
       cancel.current = null;
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', suspend);
@@ -96,5 +139,5 @@ export default function useDriveVoice(userId, handle, onError) {
     };
   }, [enabled, key]);
 
-  return { enabled, listening, toggle, mic, supported: Boolean(Recognition) };
+  return { enabled, listening, toggle, speak, silence, speaking, supported: Boolean(Recognition) };
 }
