@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+import { LocalSpeech, localAvailable } from '../utils/localSpeech';
+const NativeSpeech = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 export default function useDriveVoice(userId, handle, onError) {
   const key = 'cloudspace-voice:' + userId;
+  const [local, setLocal] = useState(() => {
+    try { return localAvailable && (!NativeSpeech || localStorage.getItem(key + ':engine') === 'local'); }
+    catch { return localAvailable && !NativeSpeech; }
+  });
+  const Recognition = local ? LocalSpeech : NativeSpeech;
+  const [heard, setHeard] = useState('');
+  function changeEngine(value) {
+    setLocal(value);
+    setHeard('');
+    try { localStorage.setItem(key + ':engine', value ? 'local' : 'browser'); } catch { /* Session only. */ }
+  }
   const [enabled, setEnabled] = useState(() => {
     try { return Boolean(Recognition && userId && localStorage.getItem(key) === 'on'); }
     catch { return false; }
@@ -49,6 +61,7 @@ export default function useDriveVoice(userId, handle, onError) {
   function toggle(value) {
     active.current = value;
     if (!value) {
+      setHeard('');
       cancel.current?.();
       silence();
     }
@@ -79,13 +92,17 @@ export default function useDriveVoice(userId, handle, onError) {
     }
     function begin() {
       clearTimeout(timer);
-      if (!alive || document.hidden || mic.current || window.speechSynthesis?.speaking) return;
+      if (!alive || document.hidden || mic.current) return;
+      if (window.speechSynthesis?.speaking) {
+        timer = setTimeout(begin, 250);
+        return;
+      }
       const started = Date.now();
       try {
         const session = new Recognition();
         session.lang = 'en-IN';
         session.continuous = true;
-        session.interimResults = false;
+        session.interimResults = true;
         mic.current = session;
         session.onstart = () => {
           if (session === mic.current) setListening(true);
@@ -94,11 +111,19 @@ export default function useDriveVoice(userId, handle, onError) {
           if (window.speechSynthesis?.speaking) return;
           for (let i = event.resultIndex; i < event.results.length; i++) {
             if (session !== mic.current || document.hidden) return;
-            if (event.results[i].isFinal) handle.current(event.results[i][0].transcript);
+            const text = event.results[i][0].transcript.trim();
+            if (!text) continue;
+            setHeard(text);
+            if (event.results[i].isFinal) handle.current(text);
           }
         };
         session.onerror = event => {
           if (session !== mic.current || event.error === 'no-speech') return;
+          if (event.error === 'audio-capture') return fail('No microphone available. Connect one and check your system input settings.');
+          if (event.error === 'local-error') return fail('Could not start on-device speech. Check your connection for the English model download and retry.');
+          if (localAvailable && !local && ['network', 'service-not-allowed', 'language-not-supported'].includes(event.error)) {
+            return fail('Browser speech recognition is unavailable. Select On-device English and unmute to try again.');
+          }
           fail(['not-allowed', 'service-not-allowed'].includes(event.error)
             ? 'Allow microphone access in the browser, then unmute Hey Drive.'
             : 'Voice input stopped. Check your microphone and connection, then unmute to retry.');
@@ -137,7 +162,8 @@ export default function useDriveVoice(userId, handle, onError) {
       window.removeEventListener('pagehide', suspend);
       window.removeEventListener('pageshow', visibility);
     };
-  }, [enabled, key]);
+  }, [enabled, key, Recognition]);
 
-  return { enabled, listening, toggle, speak, silence, speaking, supported: Boolean(Recognition) };
+  return { enabled, listening, toggle, speak, silence, speaking, supported: Boolean(Recognition),
+    heard, local, changeEngine, canSwitch: Boolean(localAvailable && NativeSpeech) };
 }
