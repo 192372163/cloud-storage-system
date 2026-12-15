@@ -521,6 +521,7 @@ function ShareDialog({ open, item, onClose }) {
   const shares = useQuery({ queryKey: ['shares', resourceType, item?.id], queryFn: () => sharesApi.getShares(resourceType, item.id), enabled: open && Boolean(item) });
   const [email, setEmail] = useState('');
   const [emailLinkTo, setEmailLinkTo] = useState('');
+  const [draft, setDraft] = useState(null);
   const [permission, setPermission] = useState('viewer');
   const [expires, setExpires] = useState('');
   const [link, setLink] = useState('');
@@ -551,7 +552,7 @@ function ShareDialog({ open, item, onClose }) {
     event.preventDefault();
     setBusy(true);
     try {
-      const { url, emailSent } = await generateLink(emailLinkTo.trim());
+      const { url, emailSent, deliveryIssue } = await generateLink(emailLinkTo.trim());
       if (emailSent) {
         setEmailLinkTo('');
         toast.success('View-only link sent');
@@ -561,7 +562,7 @@ function ShareDialog({ open, item, onClose }) {
       const body = encodeURIComponent(`I shared "${item.name}" with you. Open this view-only link:\n\n${url}`);
       window.location.href = `mailto:${encodeURIComponent(emailLinkTo.trim())}?subject=${subject}&body=${body}`;
       setEmailLinkTo('');
-      toast('Automatic delivery unavailable. Send the draft or copy the link.');
+      toast(deliveryIssue || 'Automatic delivery unavailable. Send the draft or copy the link.');
     } catch (error) { toast.error(getErrorMessage(error)); }
     finally { setBusy(false); }
   };
@@ -571,6 +572,7 @@ function ShareDialog({ open, item, onClose }) {
     const recipientEmail = email.trim();
     try {
       const result = await sharesApi.shareWithUser(resourceType, item.id, recipientEmail, permission);
+      setDraft(null);
       setEmail('');
       if (result.emailSent) {
         toast.success(result.pending
@@ -581,15 +583,23 @@ function ShareDialog({ open, item, onClose }) {
         const message = result.pending
           ? `You are invited to ${permission === 'editor' ? 'edit' : 'view'} "${item.name}" in Cloudspace. Sign in or create an account using ${recipientEmail}, verify that email address, then open this invitation (expires in 7 days):\n\n${result.invitationUrl}`
           : `${permission === 'editor' ? 'Editor' : 'Viewer'} access to "${item.name}" in Cloudspace has been granted to ${recipientEmail}.\n\nOpen Cloudspace: ${result.invitationUrl}`;
-        window.location.href = `mailto:${encodeURIComponent(recipientEmail)}?subject=${subject}&body=${encodeURIComponent(message)}`;
-        toast.success('Share saved. Review and send the email draft.');
+        setDraft({
+          id: result.share.id, email: recipientEmail, permission,
+          issue: result.deliveryIssue, url: result.invitationUrl, pending: result.pending,
+          href: `mailto:${encodeURIComponent(recipientEmail)}?subject=${subject}&body=${encodeURIComponent(message)}`
+        });
       }
       refresh();
     } catch (error) { toast.error(getErrorMessage(error)); refresh(); }
     finally { setBusy(false); }
   };
   const revoke = async (shareId) => {
-    try { await sharesApi.revokeShare(shareId); toast.success('Access revoked'); refresh(); }
+    try {
+      await sharesApi.revokeShare(shareId);
+      setDraft(current => current?.id === shareId ? null : current);
+      toast.success('Access revoked');
+      refresh();
+    }
     catch (error) { toast.error(getErrorMessage(error)); }
   };
   const copyLink = async (share) => {
@@ -606,7 +616,19 @@ function ShareDialog({ open, item, onClose }) {
         <select className="select-field" value={permission} onChange={(event) => setPermission(event.target.value)} aria-label="Permission"><option value="viewer">Viewer</option><option value="editor">Editor</option></select>
         <button className="btn-primary" type="submit" disabled={busy}><Mail size={15} /> Send invitation</button>
       </form>
-      <p className="-mt-3 text-xs leading-5 text-slate-400">Recipients without an account can create one and verify this email to accept the selected permission. If automatic email isn’t configured, a draft opens for you to send.</p>
+      {draft ? <div role="status" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+        <p className="font-semibold">{draft.pending ? 'Invitation saved' : 'Access granted'} · Email delivery unconfirmed</p>
+        <p>{draft.issue} Send this link to <strong className="break-all">{draft.email}</strong> for {draft.permission} access.
+          {draft.pending && ' Only the invited address can accept it. The link expires in 7 days.'}</p>
+        <input className="text-field w-full" aria-label="Private invitation link" readOnly value={draft.url} onFocus={event => event.target.select()} />
+        <div className="flex flex-wrap gap-2">
+          <a className="btn-primary" href={draft.href}><Mail size={15}/> Open email draft</a>
+          <button type="button" className="btn-secondary" onClick={async () => {
+            try { await navigator.clipboard.writeText(draft.url); toast.success('Private link copied'); }
+            catch { toast.error('Select the invitation link and copy it manually.'); }
+          }}><Copy size={15}/> Copy private link</button>
+        </div>
+      </div> : <p className="-mt-3 text-xs leading-5 text-slate-400">Recipients can create an account and verify their email to accept. If automatic delivery fails, you can send the invitation from your email app.</p>}
       <div className="share-link-card">
         <div className="flex items-center gap-3"><span className="icon-tile bg-blue-50 text-brand-600"><Share2 size={18} /></span><div><p className="text-sm font-semibold text-slate-800">Public link</p><p className="text-xs text-slate-500">Anyone with the link can view</p></div></div>
         <div className="mt-4 flex flex-wrap items-end gap-2"><label className="field-label flex-1">Link expires (optional)<input type="date" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} className="text-field mt-1" value={expires} onChange={(event) => setExpires(event.target.value)} /></label><button type="button" className="btn-secondary" onClick={createLink} disabled={busy}>{busy ? 'Creating…' : 'Create link'}</button></div>

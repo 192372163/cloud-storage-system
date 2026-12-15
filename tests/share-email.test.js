@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildShareEmailMessage, deliverEmail, isSmtpConfigured } from '../services/email.service.js';
+import { buildShareEmailMessage, deliverEmail, isSmtpConfigured, sendShareEmail, usesTestSender } from '../services/email.service.js';
 import { config } from '../config/env.js';
 import { publicShareSchema } from '../validators/schemas.js';
 
@@ -27,6 +27,19 @@ test('HTTP email delivery requires provider acceptance', async (t) => {
   await assert.rejects(deliverEmail({}), /rejected/);
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ id: 'accepted' }) });
   await deliverEmail({ to: 'recipient@example.com' });
+  const invitation = { to: 'test@example.com', resourceName: 'Test', permission: 'editor', invitation: true, url: 'https://example.com/invite/mock' };
+  assert.deepEqual(await sendShareEmail(invitation), { emailSent: true });
+  config.smtp.from = 'CloudSpace <onboarding@resend.dev>';
+  assert.equal(usesTestSender(), true);
+  for (const [status, expected] of [[403, /verified sending domain/], [401, /authenticate/], [429, /sending limit/], [500, /rejected/]]) {
+    globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ message: 'private details' }) });
+    const result = await sendShareEmail(invitation);
+    assert.equal(result.emailSent, false);
+    assert.match(result.deliveryIssue, expected);
+    assert.doesNotMatch(result.deliveryIssue, /private details/);
+  }
+  globalThis.fetch = async () => { throw new Error('network failure'); };
+  assert.equal((await sendShareEmail(invitation)).emailSent, false);
 });
 
 test('SMTP is configured only when every required setting is present', () => {

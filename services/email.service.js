@@ -42,6 +42,20 @@ export function buildShareEmailMessage({ to, inviterName, resourceName, permissi
   };
 }
 
+export function usesTestSender() {
+  return Boolean(config.resendApiKey && /@resend\.dev\s*>?$/i.test(config.smtp.from));
+}
+
+function rejection(status, details) {
+  const reason = String(details?.message || '');
+  if (status === 429) return 'The email service reached its sending limit.';
+  if (status === 401 || /api.?key/i.test(details?.name || '')) return 'Resend could not authenticate the sending account.';
+  if (status === 403 && (usesTestSender() || /testing emails/i.test(reason))) return 'The Resend test sender can only email the account owner. Use a verified sending domain for other recipients.';
+  if (/domain.*verif/i.test(reason)) return 'Verify the sender domain in Resend and use it for SMTP_FROM.';
+  if (/invalid_from/i.test(details?.name || '')) return 'Check the sender address in SMTP_FROM.';
+  return 'The email provider rejected the message.';
+}
+
 export async function deliverEmail(message) {
   if (!emailConfigured()) throw new AppError('Email delivery is not configured. Copy the link instead.', 503, 'EMAIL_NOT_CONFIGURED');
   if (config.resendApiKey) {
@@ -51,7 +65,11 @@ export async function deliverEmail(message) {
       body: JSON.stringify(message),
       signal: AbortSignal.timeout(15000)
     });
-    if (!response.ok || !(await response.json()).id) throw new Error('Email provider rejected the message');
+    let details;
+    try { details = await response.json(); } catch { /* No JSON response. */ }
+    if (!response.ok || !details?.id) {
+      throw new AppError(rejection(response.status, details), 502, 'EMAIL_REJECTED');
+    }
     return;
   }
   const transporter = nodemailer.createTransport({
@@ -67,5 +85,14 @@ export async function deliverEmail(message) {
 }
 
 export async function sendShareEmail(options) {
-  await deliverEmail(buildShareEmailMessage(options));
+  try {
+    await deliverEmail(buildShareEmailMessage(options));
+    return { emailSent: true };
+  } catch (error) {
+    // The share is already committed. Never expose provider payloads or recipient details.
+    const deliveryIssue = error instanceof AppError ? error.message
+      : error.code === 'EAUTH' ? 'SMTP authentication failed.'
+      : 'The email service did not confirm delivery.';
+    return { emailSent: false, deliveryIssue };
+  }
 }

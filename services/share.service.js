@@ -10,7 +10,7 @@ import {
 import { getResource } from './access.service.js';
 import { publicFile } from './file.service.js';
 import { getFirebaseAuth } from '../config/firebase.js';
-import { emailConfigured, sendShareEmail } from './email.service.js';
+import { sendShareEmail } from './email.service.js';
 
 function isExpired(expiresAt) {
   if (!expiresAt) return false;
@@ -49,15 +49,9 @@ export async function createPublicLink(resourceType, resourceId, ownerId, expire
   };
   const ref = await database().collection(COLLECTIONS.SHARES).add(share);
   const url = publicShareUrl(share);
-  let emailSent = false;
-  if (email && emailConfigured()) {
-    try {
-      await sendShareEmail({ to: email, inviterName, resourceName: resource.name, permission: 'viewer', url });
-      emailSent = true;
-    } catch {
-      // Return the existing link for manual delivery instead of creating another one.
-    }
-  }
+  const delivery = email
+    ? await sendShareEmail({ to: email, inviterName, resourceName: resource.name, permission: 'viewer', url })
+    : { emailSent: false };
   return {
     share: {
       id: ref.id,
@@ -66,7 +60,7 @@ export async function createPublicLink(resourceType, resourceId, ownerId, expire
       createdAt: now.toDate(),
       updatedAt: now.toDate()
     },
-    url, emailSent
+    url, ...delivery
   };
 }
 
@@ -143,26 +137,10 @@ export async function shareWithUser(resourceType, resourceId, ownerId, email, pe
   const url = token
     ? `${config.webAppUrl.replace(/\/$/, '')}/invite/${token}`
     : `${config.webAppUrl.replace(/\/$/, '')}/shared-with-me`;
-  const emailSent = emailConfigured();
-  if (emailSent) {
-    try {
-      await sendShareEmail({
-        to: normalizedEmail,
-        inviterName,
-        resourceName: resource.name,
-        permission,
-        url,
-        invitation: Boolean(token)
-      });
-    } catch (error) {
-      console.error('Share email delivery failed:', error);
-      throw new AppError(
-        'The share was saved, but its email could not be sent. Check SMTP settings and submit again to resend.',
-        502,
-        'SHARE_EMAIL_FAILED'
-      );
-    }
-  }
+  const { emailSent, deliveryIssue } = await sendShareEmail({
+    to: normalizedEmail, inviterName, resourceName: resource.name,
+    permission, url, invitation: Boolean(token)
+  });
 
   const share = documentData(await shareRef.get());
   return {
@@ -174,6 +152,7 @@ export async function shareWithUser(resourceType, resourceId, ownerId, email, pe
     },
     pending: Boolean(token),
     emailSent,
+    deliveryIssue,
     invitationUrl: emailSent ? null : url
   };
 }

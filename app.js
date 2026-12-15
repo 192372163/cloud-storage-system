@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { config } from './config/env.js';
-import { emailConfigured } from './services/email.service.js';
+import { emailConfigured, usesTestSender } from './services/email.service.js';
 import apiRoutes from './routes/index.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
@@ -30,6 +30,7 @@ app.get('/health', (req, res) => res.json({
   data: {
     commit: process.env.RENDER_GIT_COMMIT?.slice(0, 12) || null,
     emailConfigured: emailConfigured(),
+    emailTestSender: usesTestSender(),
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL),
     claudeConfigured: Boolean(process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_MODEL)
   }

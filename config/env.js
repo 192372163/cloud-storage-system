@@ -24,7 +24,7 @@ export const config = {
     .filter(Boolean),
   publicAppUrl: process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000',
   webAppUrl: process.env.WEB_APP_URL || (process.env.RENDER_EXTERNAL_URL ? 'https://cloud-storage-system-one.vercel.app' : 'http://localhost:5173'),
-  resendApiKey: process.env.RESEND_API_KEY || '',
+  resendApiKey: process.env.RESEND_API_KEY?.trim() || '',
   fileEncryptionKey: process.env.FILE_ENCRYPTION_KEY || '',
   smtp: {
     host: process.env.SMTP_HOST || '',
@@ -34,7 +34,7 @@ export const config = {
       : Number(process.env.SMTP_PORT) === 465,
     user: process.env.SMTP_USER || '',
     password: process.env.SMTP_PASSWORD || '',
-    from: process.env.SMTP_FROM || ''
+    from: process.env.SMTP_FROM?.trim() || ''
   },
   firebase: {
     serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH,
