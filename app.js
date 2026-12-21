@@ -1,3 +1,4 @@
+import { relayUrls } from './services/ice.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -28,6 +29,7 @@ app.use(morgan(config.nodeEnv === 'production' ? 'combined' : 'dev'));
 app.get('/health', (req, res) => res.json({
   success: true, message: 'Service is healthy',
   data: {
+    turnConfigured: relayUrls().length > 0,
     commit: process.env.RENDER_GIT_COMMIT?.slice(0, 12) || null,
     emailConfigured: emailConfigured(),
     emailTestSender: usesTestSender(),

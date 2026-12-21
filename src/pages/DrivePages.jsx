@@ -1,3 +1,4 @@
+import { shareSelection } from '../utils/shareSelection';
 import { shareDraft } from '../utils/shareDraft';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -66,6 +67,12 @@ export default function DrivePage() {
   const sharedQuery = useShared(isShared);
   const duplicatesQuery = useDuplicates(isDuplicates);
   const activityQuery = useActivity(isActivity);
+  const includeFolders = path === '/search' && Boolean(searchText.trim()) && !filters.type && !filters.from && !filters.to;
+  const folderNames = useQuery({
+    queryKey: ['drive', 'folder-names'],
+    queryFn: foldersApi.navigationFolders,
+    enabled: includeFolders
+  });
   const searchPages = useInfiniteQuery({
     queryKey: ['drive', 'search-pages', searchText, filters],
     queryFn: ({ pageParam }) => searchFiles({
@@ -81,7 +88,7 @@ export default function DrivePage() {
   });
 
   const currentQuery = isDrive ? contentsQuery : isTrash ? trashQuery : isShared ? sharedQuery : isDuplicates ? duplicatesQuery : isActivity ? activityQuery : searchMode ? searchPages : pageFiles;
-  const loading = searchMode ? searchPages.isLoading : currentQuery.isLoading;
+  const loading = searchMode ? searchPages.isLoading || (includeFolders && folderNames.isLoading) : currentQuery.isLoading;
   const error = searchMode ? searchPages.error : currentQuery.error;
   const rawItems = useMemo(() => {
     if (isDrive) {
@@ -105,10 +112,17 @@ export default function DrivePage() {
         group.files.map((item) => ({ ...item, type: 'file', duplicateGroup: group, wastedBytes: group.wastedBytes }))
       );
     }
-    if (searchMode) return searchPages.data?.pages.flatMap((result) => result.items.map((item) => ({ ...item, type: 'file' }))) || [];
+    if (searchMode) {
+      const prefix = searchText.trim().toLocaleLowerCase('en');
+      const folders = includeFolders ? (folderNames.data || [])
+        .filter(folder => folder.name.toLocaleLowerCase('en').startsWith(prefix))
+        .map(folder => ({ ...folder, type: 'folder' })) : [];
+      const files = searchPages.data?.pages.flatMap(result => result.items.map(item => ({ ...item, type: 'file' }))) || [];
+      return [...folders, ...files];
+    }
     const data = pageFiles.data;
     return (Array.isArray(data) ? data : []).map((item) => ({ ...item, type: 'file' }));
-  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data]);
+  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data, includeFolders, folderNames.data, searchText]);
   const items = useMemo(() => {
     const result = rawItems.filter((item) => {
       if (filters.type && searchMode) {
@@ -235,6 +249,7 @@ export default function DrivePage() {
       {selected.length > 0 && !isTrash && <div className="bulk-toolbar">
         <button type="button" className="icon-button h-7 w-7" aria-label="Clear selection" onClick={() => setSelected([])}><X size={15} /></button>
         <span className="text-xs font-semibold text-slate-700">{selected.length} selected</span>
+        <button type="button" onClick={() => setActiveDialog('bulk-share')}><Share2 size={15} /> Share</button>
         <button type="button" onClick={bulkStar} disabled={!selected.some((item) => item.type === 'file')}><Star size={15} /> Star</button>
         <button type="button" onClick={() => setActiveDialog('bulk-move')}><MoveRight size={15} /> Move</button>
         <button type="button" className="text-rose-600" onClick={bulkDelete}><Trash2 size={15} /> Delete</button>
@@ -261,6 +276,7 @@ export default function DrivePage() {
 
       {loading && <Skeleton rows={6} />}
       {error && !loading && <div className="error-state"><span className="empty-state-icon text-rose-500"><HardDrive size={23} /></span><h3>We couldn’t load this view</h3><p>{getErrorMessage(error)}</p><button className="btn-secondary mt-4" onClick={() => currentQuery.refetch?.()}>Try again</button></div>}
+      {includeFolders && folderNames.isError && <p role="alert">Folder search unavailable. Showing file results only.</p>}
       {isEmpty && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
         title={emptyTitle(page, searchText)}
         message={emptyMessage(page)}
@@ -295,6 +311,7 @@ export default function DrivePage() {
           }
         })}
       />}
+      {activeDialog === 'bulk-share' && <ShareSelectionDialog items={selected} onClose={() => setActiveDialog('')} />}
       {activeDialog === 'share' && <ShareDialog open item={activeItem} onClose={() => setActiveDialog('')} />}
       {activeDialog === 'summary' && <DocumentSummaryDialog item={activeItem} onClose={() => setActiveDialog('')} />}
       {['delete', 'purge', 'bulk-delete', 'empty-trash'].includes(activeDialog) && <ConfirmDialog
@@ -401,7 +418,7 @@ function ItemCollection({ items, view, selected, onSelect, onAction, onOpen, isT
           <td><ItemMenu item={item} onAction={onAction} isTrash={isTrash} isShared={isShared} /></td>
         </tr>)}</tbody>
       </table>
-      {searchMode && <p className="px-4 py-3 text-[11px] text-slate-400">Search includes files only.</p>}
+      {searchMode && <p className="px-4 py-3 text-[11px] text-slate-400">Type and date filters apply to files only.</p>}
     </div>
   );
   return (
@@ -429,7 +446,7 @@ function ItemCollection({ items, view, selected, onSelect, onAction, onOpen, isT
         {item.isEncrypted && <div className="pt-2"><span className="permission-pill">AES-256 encrypted</span></div>}
         {item.duplicateGroup && <div className="pt-2"><span className="permission-pill">{item.duplicateGroup.files.length} copies · {formatBytes(item.wastedBytes)} recoverable</span></div>}
       </article>)}
-      {searchMode && <p className="col-span-full px-1 text-[11px] text-slate-400">Search includes files only.</p>}
+      {searchMode && <p className="col-span-full px-1 text-[11px] text-slate-400">Type and date filters apply to files only.</p>}
     </div>
   );
 }
@@ -521,6 +538,64 @@ function DraftActions({ draft }) {
     <a className="btn-primary" href={draft.gmail} target="_blank" rel="noopener noreferrer"><Mail size={15}/> Compose in Gmail</a>
     <a className="btn-secondary" href={draft.mail}>Use email app</a>
   </>;
+}
+
+function ShareSelectionDialog({ items, onClose }) {
+  const client = useQueryClient();
+  const [email, setEmail] = useState('');
+  const [permission, setPermission] = useState('viewer');
+  const [rows, setRows] = useState([]);
+  const [done, setDone] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const failed = rows.filter(row => !row.result);
+  const drafts = rows.filter(row => row.result && !row.result.emailSent);
+  const message = [
+    'I shared the following items with you in Cloudspace as a ' + permission + '.',
+    'Sign in with ' + email.trim() + '. Verify this address before accepting invitations within 7 days.',
+    ...drafts.map(({ item, result }) => item.name + '\n' + result.invitationUrl)
+  ].join('\n\n');
+  const draft = shareDraft(email.trim(), drafts.length + ' shared items — Cloudspace', message);
+  const submit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const keep = rows.filter(row => row.result);
+    setDone(keep.length);
+    try {
+      const batch = await shareSelection(rows.length ? failed.map(row => row.item) : items,
+        email.trim(), permission, sharesApi.shareWithUser, count => setDone(keep.length + count));
+      setRows([...keep, ...batch]);
+      client.invalidateQueries({ queryKey: ['shares'] });
+    } finally { setBusy(false); }
+  };
+  return <Dialog open onClose={() => !busy && onClose()} title={'Share ' + items.length + ' items'}
+    description="Private access for one email address. Each item counts toward the invitation limit of 12 per 15 minutes.">
+    <form onSubmit={submit} className="space-y-3">
+      <label className="block">Recipient email
+        <input className="text-field" type="email" required value={email} disabled={busy || rows.some(row => row.result)} onChange={e => setEmail(e.target.value)} />
+      </label>
+      <select className="text-field" aria-label="Permission" value={permission} disabled={busy || rows.some(row => row.result)} onChange={e => setPermission(e.target.value)}>
+        <option value="viewer">Viewer</option><option value="editor">Editor</option>
+      </select>
+      <ul className="max-h-44 overflow-auto break-words text-sm" aria-live="polite">
+        {(rows.length ? rows : items.map(item => ({ item }))).map(({item, result, skipped, error}) =>
+          <li className="py-1" key={item.type + item.id}>{item.name} {skipped ? '— Deferred due to invitation limit' : error ? '— ' + getErrorMessage(error) : result ?
+            (result.pending ? '— Invitation created' : '— Access granted') + (result.emailSent ? ', email sent' : ', email not sent') : ''}</li>)}
+      </ul>
+      {(!rows.length || failed.length > 0) && <button className="btn-primary" disabled={busy}>
+        {busy ? 'Sharing ' + done + ' of ' + items.length : rows.length ? 'Retry unfinished items' : 'Share selected items'}
+      </button>}
+      {!busy && drafts.length > 0 && <section className="space-y-2 text-sm">
+        <p>Automatic email was unavailable for {drafts.length} items. Send the prepared message yourself before closing.</p>
+        <textarea className="text-field" aria-label="Invitation message" rows={4} readOnly value={message} onFocus={e => e.target.select()} />
+        {draft.gmail.length < 1900 && <a className="btn-secondary" href={draft.gmail} target="_blank" rel="noreferrer">Open Gmail draft</a>}
+        <button type="button" className="btn-secondary" onClick={async () => {
+          try { await navigator.clipboard.writeText(message); toast.success('Message copied'); }
+          catch { toast.error('Select and copy the invitation message above.'); }
+        }}>Copy message</button>
+      </section>}
+    </form>
+  </Dialog>;
 }
 
 function ShareDialog({ open, item, onClose }) {
@@ -742,7 +817,7 @@ function emptyTitle(page, query) {
   if (page === 'shared') return 'Nothing shared with you yet';
   if (page === 'starred') return 'No starred files yet';
   if (page === 'recent') return 'No recent files yet';
-  if (page === 'search') return query ? 'No matching files' : 'Search your files';
+  if (page === 'search') return query ? 'No matching items' : 'Search your files';
   return 'This space is ready for you';
 }
 

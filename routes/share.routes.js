@@ -15,7 +15,7 @@ import {
 
 const router = Router();
 router.get('/public/:token', validate(tokenParamSchema, 'params'), validate(publicFolderQuerySchema, 'query'), controller.publicAccess);
-router.get('/public/:token/download/:fileId', validate(tokenParamSchema, 'params'), validate(fileIdParamSchema, 'params'), controller.publicDownload);
+router.get('/public/:token/download/:fileId', validate(tokenParamSchema.concat(fileIdParamSchema), 'params'), controller.publicDownload);
 router.use(authenticate, invitationLimit);
 router.post('/invitations/:token/accept', validate(tokenParamSchema, 'params'), controller.acceptInvitation);
 router.get('/with-me', controller.sharedWithMe);

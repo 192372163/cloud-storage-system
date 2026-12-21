@@ -8,7 +8,7 @@ import {
   getViewerSignals, sendOwnerSignal, sendViewerSignal
 } from '../api/screenShares';
 
-const NETWORK_HELP = 'Direct connection failed. Try connecting both devices to the same Wi-Fi and start a new share.';
+const NETWORK_HELP = 'Connection failed. Start a new share. If devices are on different networks, check the TURN relay or try the same Wi-Fi.';
 const directConnection = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
 function getCursorPosition(event, video) {
@@ -112,7 +112,7 @@ export default function ScreenSharePage() {
         throw new Error('Screen capture stopped before pairing.');
       }
       sessionRef.current = createdSession;
-      const peer = new RTCPeerConnection(directConnection);
+      const peer = new RTCPeerConnection(createdSession.iceServers?.length ? { iceServers: createdSession.iceServers } : directConnection);
       peerRef.current = peer;
       const cursorChannel = peer.createDataChannel('viewer-cursor', { ordered: false, maxRetransmits: 0 });
       cursorChannelRef.current = cursorChannel;
@@ -148,7 +148,7 @@ export default function ScreenSharePage() {
         }
       };
       peer.onicecandidate = (event) => {
-        if (!event.candidate) return;
+        if (!event.candidate?.candidate) return;
         const candidate = event.candidate.toJSON();
         if (!publishedOffer.current) {
           pendingLocalCandidates.current.push(candidate);
@@ -405,7 +405,7 @@ export function ScreenShareViewerPage() {
     let active = true;
     let timer;
     let cursor = 0;
-    const peer = new RTCPeerConnection(directConnection);
+    const peer = new RTCPeerConnection(pair.iceServers?.length ? { iceServers: pair.iceServers } : directConnection);
     const connectionTimer = window.setTimeout(() => {
       if (peer.connectionState !== 'connected') {
         setStatus('error');
@@ -435,7 +435,7 @@ export function ScreenShareViewerPage() {
       } else if (peer.connectionState === 'disconnected') setStatus('waiting');
     };
     peer.onicecandidate = (event) => {
-      if (!event.candidate) return;
+      if (!event.candidate?.candidate) return;
       const candidate = event.candidate.toJSON();
       if (!publishedAnswer.current) {
         pendingLocalCandidates.current.push(candidate);
