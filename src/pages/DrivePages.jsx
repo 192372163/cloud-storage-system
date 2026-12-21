@@ -67,6 +67,12 @@ export default function DrivePage() {
   const sharedQuery = useShared(isShared);
   const duplicatesQuery = useDuplicates(isDuplicates);
   const activityQuery = useActivity(isActivity);
+  const includeFolders = path === '/search' && Boolean(searchText.trim()) && !filters.type && !filters.from && !filters.to;
+  const folderNames = useQuery({
+    queryKey: ['drive', 'folder-names'],
+    queryFn: foldersApi.navigationFolders,
+    enabled: includeFolders
+  });
   const searchPages = useInfiniteQuery({
     queryKey: ['drive', 'search-pages', searchText, filters],
     queryFn: ({ pageParam }) => searchFiles({
@@ -82,7 +88,7 @@ export default function DrivePage() {
   });
 
   const currentQuery = isDrive ? contentsQuery : isTrash ? trashQuery : isShared ? sharedQuery : isDuplicates ? duplicatesQuery : isActivity ? activityQuery : searchMode ? searchPages : pageFiles;
-  const loading = searchMode ? searchPages.isLoading : currentQuery.isLoading;
+  const loading = searchMode ? searchPages.isLoading || (includeFolders && folderNames.isLoading) : currentQuery.isLoading;
   const error = searchMode ? searchPages.error : currentQuery.error;
   const rawItems = useMemo(() => {
     if (isDrive) {
@@ -106,10 +112,17 @@ export default function DrivePage() {
         group.files.map((item) => ({ ...item, type: 'file', duplicateGroup: group, wastedBytes: group.wastedBytes }))
       );
     }
-    if (searchMode) return searchPages.data?.pages.flatMap((result) => result.items.map((item) => ({ ...item, type: 'file' }))) || [];
+    if (searchMode) {
+      const prefix = searchText.trim().toLocaleLowerCase('en');
+      const folders = includeFolders ? (folderNames.data || [])
+        .filter(folder => folder.name.toLocaleLowerCase('en').startsWith(prefix))
+        .map(folder => ({ ...folder, type: 'folder' })) : [];
+      const files = searchPages.data?.pages.flatMap(result => result.items.map(item => ({ ...item, type: 'file' }))) || [];
+      return [...folders, ...files];
+    }
     const data = pageFiles.data;
     return (Array.isArray(data) ? data : []).map((item) => ({ ...item, type: 'file' }));
-  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data]);
+  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data, includeFolders, folderNames.data, searchText]);
   const items = useMemo(() => {
     const result = rawItems.filter((item) => {
       if (filters.type && searchMode) {
@@ -263,6 +276,7 @@ export default function DrivePage() {
 
       {loading && <Skeleton rows={6} />}
       {error && !loading && <div className="error-state"><span className="empty-state-icon text-rose-500"><HardDrive size={23} /></span><h3>We couldn’t load this view</h3><p>{getErrorMessage(error)}</p><button className="btn-secondary mt-4" onClick={() => currentQuery.refetch?.()}>Try again</button></div>}
+      {includeFolders && folderNames.isError && <p role="alert">Folder search unavailable. Showing file results only.</p>}
       {isEmpty && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
         title={emptyTitle(page, searchText)}
         message={emptyMessage(page)}
@@ -404,7 +418,7 @@ function ItemCollection({ items, view, selected, onSelect, onAction, onOpen, isT
           <td><ItemMenu item={item} onAction={onAction} isTrash={isTrash} isShared={isShared} /></td>
         </tr>)}</tbody>
       </table>
-      {searchMode && <p className="px-4 py-3 text-[11px] text-slate-400">Search includes files only.</p>}
+      {searchMode && <p className="px-4 py-3 text-[11px] text-slate-400">Type and date filters apply to files only.</p>}
     </div>
   );
   return (
@@ -432,7 +446,7 @@ function ItemCollection({ items, view, selected, onSelect, onAction, onOpen, isT
         {item.isEncrypted && <div className="pt-2"><span className="permission-pill">AES-256 encrypted</span></div>}
         {item.duplicateGroup && <div className="pt-2"><span className="permission-pill">{item.duplicateGroup.files.length} copies · {formatBytes(item.wastedBytes)} recoverable</span></div>}
       </article>)}
-      {searchMode && <p className="col-span-full px-1 text-[11px] text-slate-400">Search includes files only.</p>}
+      {searchMode && <p className="col-span-full px-1 text-[11px] text-slate-400">Type and date filters apply to files only.</p>}
     </div>
   );
 }
@@ -803,7 +817,7 @@ function emptyTitle(page, query) {
   if (page === 'shared') return 'Nothing shared with you yet';
   if (page === 'starred') return 'No starred files yet';
   if (page === 'recent') return 'No recent files yet';
-  if (page === 'search') return query ? 'No matching files' : 'Search your files';
+  if (page === 'search') return query ? 'No matching items' : 'Search your files';
   return 'This space is ready for you';
 }
 
