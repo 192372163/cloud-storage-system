@@ -1,3 +1,4 @@
+import { searchTarget } from '../utils/driveSearch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DriveAssistant from './DriveAssistant';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -50,24 +51,21 @@ export default function ProtectedLayout() {
     localStorage.setItem('cloudspace-theme', theme);
   }, [theme]);
 
+  const pendingSearch = useRef(null);
   useEffect(() => {
-    if (location.pathname === '/search') {
-      setSearch(new URLSearchParams(location.search).get('q') || '');
-    } else if (location.pathname !== '/search' && search) {
-      setSearch('');
-    }
+    setSearch(['/search', '/ai-search'].includes(location.pathname)
+      ? new URLSearchParams(location.search).get('q') || '' : '');
+    return () => window.clearTimeout(pendingSearch.current);
   }, [location.pathname, location.search]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (search.trim()) {
-        const target = `/search?q=${encodeURIComponent(search.trim())}`;
-        if (target !== location.pathname + location.search) navigate(target);
-      }
-      else if (location.pathname === '/search') navigate('/drive');
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [search]);
+  const changeSearch = (value, immediate = false) => {
+    setSearch(value);
+    window.clearTimeout(pendingSearch.current);
+    const target = searchTarget(location.pathname, value);
+    if (target === location.pathname + location.search) return;
+    if (immediate) navigate(target);
+    else pendingSearch.current = window.setTimeout(() => navigate(target), 300);
+  };
 
   const used = profile?.storageUsed;
   const limit = profile?.storageLimit;
@@ -150,7 +148,12 @@ export default function ProtectedLayout() {
           <button type="button" className="icon-button -ml-2 lg:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
           <div className="search-box">
             <Search size={17} className="shrink-0 text-slate-400" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && search.trim() && navigate(`/search?q=${encodeURIComponent(search.trim())}`)} placeholder="Search files and folders" aria-label="Search files and folders" />
+            <input value={search} onChange={event => changeSearch(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) changeSearch(event.currentTarget.value, true);
+              }}
+              placeholder={location.pathname === '/ai-search' ? 'Search names and saved summaries' : 'Search files and folders'}
+              aria-label={location.pathname === '/ai-search' ? 'Search names and saved summaries' : 'Search files and folders'} />
             <kbd className="hidden sm:inline-flex">⌘ K</kbd>
           </div>
           <div className="ml-auto flex items-center gap-2">

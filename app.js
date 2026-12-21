@@ -5,11 +5,14 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { config } from './config/env.js';
-import { emailConfigured, gmailConfigured, usesTestSender } from './services/email.service.js';
+import { emailConfigured, gmailConfigured, missingGmailSettings, usesTestSender } from './services/email.service.js';
 import apiRoutes from './routes/index.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const app = express();
+if (process.env.RENDER === 'true' && !gmailConfigured()) {
+  console.warn('Gmail settings missing or blank:', missingGmailSettings().join(', '));
+}
 const origins = config.corsOrigin === '*'
   ? '*'
   : config.corsOrigin.split(',').map((origin) => origin.trim());

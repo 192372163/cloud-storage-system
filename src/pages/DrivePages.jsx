@@ -1,3 +1,4 @@
+import { rankFiles } from '../utils/driveSearch';
 import { shareSelection } from '../utils/shareSelection';
 import { shareDraft } from '../utils/shareDraft';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -10,7 +11,7 @@ import {
   Mail, MoveRight, Pencil, Plus, Search, Share2, Star, Trash2, Upload, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { getErrorMessage } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
 import { downloadFile, searchFiles, summarizeFile } from '../api/files';
 import {
   driveKeys, foldersApi, sharesApi, trashApi,
@@ -45,7 +46,8 @@ export default function DrivePage() {
   const searchMode = path === '/search' || isAI;
   const page = searchMode ? 'search' : isTrash ? 'trash' : isShared ? 'shared' : isDuplicates ? 'duplicates' : isActivity ? 'activity' : isAI ? 'ai-search' : path.slice(1) || 'drive';
   const parentData = location.state?.breadcrumbs || [];
-  const [sort, setSort] = useState('name');
+  const [sort, setSort] = useState(isAI ? 'relevance' : 'name');
+  useEffect(() => setSort(isAI ? 'relevance' : 'name'), [isAI]);
   const [selected, setSelected] = useState([]);
   const [activeDialog, setActiveDialog] = useState('');
   const [activeItem, setActiveItem] = useState(null);
@@ -74,13 +76,13 @@ export default function DrivePage() {
     enabled: includeFolders
   });
   const searchPages = useInfiniteQuery({
-    queryKey: ['drive', 'search-pages', searchText, filters],
+    queryKey: ['drive', 'search-pages', isAI ? 'summary' : 'prefix', isAI ? Boolean(searchText.trim()) : searchText, filters],
     queryFn: ({ pageParam }) => searchFiles({
-      name: searchText || undefined,
+      name: isAI ? undefined : searchText || undefined,
       from: filters.from ? new Date(`${filters.from}T00:00:00`).toISOString() : undefined,
       to: filters.to ? new Date(`${filters.to}T23:59:59.999`).toISOString() : undefined,
       cursor: pageParam || undefined,
-      limit: 30
+      limit: isAI ? 100 : 30
     }),
     initialPageParam: undefined,
     getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.nextCursor : undefined,
@@ -118,11 +120,11 @@ export default function DrivePage() {
         .filter(folder => folder.name.toLocaleLowerCase('en').startsWith(prefix))
         .map(folder => ({ ...folder, type: 'folder' })) : [];
       const files = searchPages.data?.pages.flatMap(result => result.items.map(item => ({ ...item, type: 'file' }))) || [];
-      return [...folders, ...files];
+      return isAI ? rankFiles(files, searchText) : [...folders, ...files];
     }
     const data = pageFiles.data;
     return (Array.isArray(data) ? data : []).map((item) => ({ ...item, type: 'file' }));
-  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data, includeFolders, folderNames.data, searchText]);
+  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data, includeFolders, folderNames.data, searchText, isAI]);
   const items = useMemo(() => {
     const result = rawItems.filter((item) => {
       if (filters.type && searchMode) {
@@ -133,6 +135,7 @@ export default function DrivePage() {
       }
       return true;
     });
+    if (sort === 'relevance') return result;
     const direction = sort === 'name' ? 1 : -1;
     return result.sort((a, b) => {
       if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
@@ -142,8 +145,8 @@ export default function DrivePage() {
     });
   }, [rawItems, sort, filters.type, searchMode]);
   const isEmpty = !loading && !error && items.length === 0;
-  const title = searchMode ? 'Search results' : isDrive && folderId ? (items[0]?.parentName || parentData.at(-1)?.name || 'Folder') : headings[path]?.[0] || 'My Drive';
-  const subtitle = searchMode ? `Showing matches for “${searchText}”` : isDrive && folderId ? 'Files and folders inside this location.' : headings[path]?.[1] || headings['/drive'][1];
+  const title = isAI ? headings[path][0] : searchMode ? 'Search results' : isDrive && folderId ? (items[0]?.parentName || parentData.at(-1)?.name || 'Folder') : headings[path]?.[0] || 'My Drive';
+  const subtitle = isAI ? 'Search file names and saved summaries. Load more to search older files.' : searchMode ? `Showing matches for “${searchText}”` : isDrive && folderId ? 'Files and folders inside this location.' : headings[path]?.[1] || headings['/drive'][1];
   const crumbs = isDrive ? [{ name: 'My Drive', href: '/drive' }, ...parentData.filter((crumb) => crumb.id !== folderId).map((crumb) => ({ name: crumb.name, href: `/drive/folder/${crumb.id}` })), ...(folderId ? [{ name: parentData.at(-1)?.id === folderId ? parentData.at(-1).name : 'Current folder', href: null }] : [])] : [];
 
   const invalidateAll = () => queryClient.invalidateQueries({ queryKey: driveKeys.all });
@@ -257,7 +260,7 @@ export default function DrivePage() {
 
       <div className="sort-row">
         <span>{isDrive && folderId ? 'Folder contents' : 'Your files'}</span>
-        <label className="sort-select"><ArrowUpDown size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort items"><option value="name">Name</option><option value="date">Last modified</option><option value="size">File size</option></select><ChevronDown size={13} /></label>
+        <label className="sort-select"><ArrowUpDown size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort items">{isAI && <option value="relevance">Relevance</option>}<option value="name">Name</option><option value="date">Last modified</option><option value="size">File size</option></select><ChevronDown size={13} /></label>
       </div>
 
       {isDuplicates && duplicatesQuery.data?.length > 0 && <div className="search-summary">
@@ -277,7 +280,8 @@ export default function DrivePage() {
       {loading && <Skeleton rows={6} />}
       {error && !loading && <div className="error-state"><span className="empty-state-icon text-rose-500"><HardDrive size={23} /></span><h3>We couldn’t load this view</h3><p>{getErrorMessage(error)}</p><button className="btn-secondary mt-4" onClick={() => currentQuery.refetch?.()}>Try again</button></div>}
       {includeFolders && folderNames.isError && <p role="alert">Folder search unavailable. Showing file results only.</p>}
-      {isEmpty && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
+      {isEmpty && isAI && searchPages.hasNextPage && <p>No matches in the files loaded so far. Load more to continue.</p>}
+      {isEmpty && !(isAI && searchPages.hasNextPage) && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
         title={emptyTitle(page, searchText)}
         message={emptyMessage(page)}
         action={isDrive && <button className="btn-primary" onClick={onUpload}><Upload size={16} /> Upload your first file</button>} />}
@@ -691,7 +695,7 @@ function ShareDialog({ open, item, onClose }) {
   };
   const copyLink = async (share) => {
     const url = share.url || (resourceType === 'file'
-      ? `${window.location.origin}/api/v1/shares/public/${share.token}/download/${item.id}`
+      ? new URL(api.getUri({ url: `/shares/public/${share.token}/download/${item.id}` }), window.location.origin).href
       : `${window.location.origin}/s/${share.token}`);
     try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setPublicDraft(null); setLink(url); }
     catch (error) { toast.error(getErrorMessage(error)); }
