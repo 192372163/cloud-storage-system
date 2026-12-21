@@ -1,3 +1,4 @@
+import { uploadStatus } from '../utils/uploadStatus';
 import { searchTarget } from '../utils/driveSearch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DriveAssistant from './DriveAssistant';
@@ -183,7 +184,7 @@ function UploadTray({ uploads, cancel, clearCompleted }) {
   return (
     <section className="upload-tray" aria-label="Upload progress">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-        <div><p className="text-sm font-semibold text-ink">{active ? `Uploading ${active} ${active === 1 ? 'file' : 'files'}` : 'Uploads complete'}</p><p className="text-[11px] text-slate-400">{uploads.length} file{uploads.length === 1 ? '' : 's'}</p></div>
+        <div><p className="text-sm font-semibold text-ink">{uploadStatus(uploads)}</p><p className="text-[11px] text-slate-400">{uploads.length} file{uploads.length === 1 ? '' : 's'}</p></div>
         {!active && <button type="button" className="text-xs font-semibold text-brand-600 hover:text-brand-700" onClick={clearCompleted}>Clear</button>}
       </div>
       <div className="max-h-60 overflow-y-auto p-2">
@@ -191,7 +192,7 @@ function UploadTray({ uploads, cancel, clearCompleted }) {
           <Files size={16} className="shrink-0 text-slate-400" />
           <div className="min-w-0 flex-1"><div className="flex justify-between gap-2"><span className="truncate text-xs font-medium text-slate-700">{item.name}</span><span className="text-[10px] text-slate-400">{item.status === 'uploading' ? `${item.progress}%` : item.status}</span></div>
             <div className="storage-track mt-2"><span className={item.status === 'error' ? 'bg-rose-400' : ''} style={{ width: `${item.progress}%` }} /></div>
-            {item.error && <p className="mt-1 truncate text-[10px] text-rose-600" title={item.error}>{item.error}</p>}
+            {item.error && <p className="mt-1 break-words text-xs text-rose-600" title={item.error}>{item.error}</p>}
           </div>
           {item.status === 'uploading' && <button type="button" className="icon-button h-7 w-7" aria-label={`Cancel ${item.name}`} onClick={() => cancel(item.id)}><X size={14} /></button>}
         </div>)}
