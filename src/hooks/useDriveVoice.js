@@ -137,7 +137,7 @@ export default function useDriveVoice(userId, handle, onError) {
           mic.current = null;
           setListening(false);
           fastEnds = Date.now() - started < 1500 ? fastEnds + 1 : 0;
-          if (fastEnds >= 4) return fail('Voice input keeps stopping. Unmute to retry or type a command.');
+          if (fastEnds >= 4) return fail('Voice input keeps stopping. Unmute to retry.');
           if (alive && !document.hidden) timer = setTimeout(begin, 400 + fastEnds * 350);
         };
         session.start();

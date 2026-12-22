@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AudioLines, Mic, MicOff, Send, Volume2, X } from 'lucide-react';
+import { AudioLines, Mic, MicOff, Volume2, X } from 'lucide-react';
 import { createPublicLink } from '../api/shares';
 import { getErrorMessage } from '../api/client';
 import useDriveVoice from '../hooks/useDriveVoice';
@@ -28,7 +28,6 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   const shareSequence = useRef(0);
   const [visible, setVisible] = useState(false);
 
-  const [input, setInput] = useState('');
   const [message, displayMessage] = useState('');
   const followUp = useRef(0);
   const webUntil = useRef(0);
@@ -426,15 +425,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
           {enabled ? <><MicOff size={16}/> {speaking ? 'Speaking · Mute' : listening ? 'Listening · Mute' : local ? 'Loading speech · Mute' : 'Starting · Mute'}</> : <><Mic size={16}/> Unmute</>}
         </button>
         {enabled && <p className="break-words rounded-lg bg-slate-50 p-2 text-xs">{heard ? 'Heard: ' + heard : listening ? 'Speak now' : 'Waiting for microphone…'}</p>}
-      </> : <p>Voice input is unavailable here. Use Chrome or type below.</p>}
-      <form className="flex items-center gap-1" onSubmit={event => {
-        event.preventDefault();
-        if (input.trim()) run(/^hey[\s,]+drive\b/i.test(input) ? input : 'Hey Drive ' + input);
-        setInput('');
-      }}>
-        <input className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2" aria-label="Drive command" placeholder="Type a command" value={input} onChange={event => setInput(event.target.value)} />
-        <button className="icon-button" disabled={busy || tasks.working} aria-label="Run command"><Send size={17}/></button>
-      </form>
+      </> : <p>Voice input is unavailable here. Try Chrome with microphone access.</p>}
       {tasks.working && <p role="status">Working on your request…</p>}
       {tasks.draft && <div className="space-y-2 rounded-xl bg-blue-50 p-3 text-xs leading-5">
         <strong>Send this question to {tasks.draft.label}?</strong>
