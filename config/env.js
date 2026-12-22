@@ -15,7 +15,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: positiveInteger('PORT', 3000),
   corsOrigin: process.env.CORS_ORIGIN || '*',
-  storageLimitBytes: bytes('STORAGE_LIMIT_BYTES', 1073741824),
+  storageLimitBytes: Math.max(5 * 1024 ** 3, bytes('STORAGE_LIMIT_BYTES', 5 * 1024 ** 3)),
   maxFileSizeBytes: bytes('MAX_FILE_SIZE_BYTES', 52428800),
   maxFilesPerUpload: positiveInteger('MAX_FILES_PER_UPLOAD', 10),
   allowedMimeTypes: (process.env.ALLOWED_MIME_TYPES || '*/*')

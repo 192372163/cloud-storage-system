@@ -1,3 +1,4 @@
+import StoragePlans from './StoragePlans';
 import { uploadStatus } from '../utils/uploadStatus';
 import { searchTarget } from '../utils/driveSearch';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -33,7 +34,20 @@ export default function ProtectedLayout() {
   const { data: profile, error: profileError, isLoading: loadingProfile, isFetching, refetch } = useProfile();
   const drive = useRef(null);
   const { folderId } = useParams();
-  const { uploads, startUploads, cancel, clearCompleted } = useUpload(folderId, profile);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const { uploads, startUploads, cancel, clearCompleted } = useUpload(folderId, profile, setPlansOpen);
+  useEffect(() => {
+    const until = profile?.storagePlan?.until;
+    if (!until || until <= Date.now()) return;
+    let timer;
+    const schedule = () => {
+      const remaining = until - Date.now();
+      if (remaining <= 0) return void refetch();
+      timer = window.setTimeout(schedule, Math.min(remaining + 500, 2147483647));
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [profile, refetch]);
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
     noClick: true,
     noKeyboard: true,
@@ -86,7 +100,7 @@ export default function ProtectedLayout() {
   };
 
   const sideBar = (
-    <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
+    <aside className={`sidebar overflow-y-auto ${mobileOpen ? 'sidebar-open' : ''}`}>
       <div className="flex items-center justify-between px-6 pb-8 pt-7">
         <button type="button" className="brand-lockup" onClick={() => navigate('/drive')} aria-label="Cloudspace home">
           <span className="brand-mark"><Cloud size={21} fill="currentColor" /></span>
@@ -119,6 +133,9 @@ export default function ProtectedLayout() {
           {profile && <div className="storage-track mt-3"><span style={{ width: `${percent}%` }} /></div>}
           <div aria-live="polite" className="mt-2 text-[11px] text-slate-500">
             {profile && <p>{profileError && 'Last known usage · '}{formatBytes(used)} of {formatBytes(limit)} used</p>}
+            {profile && <button type="button" className="mt-2 font-semibold text-brand-600" onClick={() => { setMobileOpen(false); setPlansOpen(true); }}>
+              {used >= limit ? 'Storage full · Upgrade' : profile.storagePlan?.until > Date.now() ? 'Manage storage' : 'Upgrade storage'}
+            </button>}
             {!profile && isFetching && <p>Checking storage…</p>}
             {profileError && !isFetching && <>
               <p className="text-rose-600">{profileStatus === 401 || profileError.code?.startsWith('auth/')
@@ -171,8 +188,14 @@ export default function ProtectedLayout() {
             </div>
           </div>
         </header>
-        <main className="page-content"><Outlet context={{ view, changeView, onUpload: open, profile, drive }} /></main>
+        <main className="page-content">
+          {profile && used >= limit && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+            Storage full. Free up space or add monthly storage.
+            <button className="btn-primary" onClick={() => setPlansOpen(true)}>Upgrade storage</button>
+          </div>}
+          <Outlet context={{ view, changeView, onUpload: open, profile, drive }} /></main>
       </div>
+      {plansOpen && profile && <StoragePlans key={user.uid} uid={user.uid} profile={profile} refresh={refetch} close={() => setPlansOpen(false)} />}
       {isDragActive && <div className="drop-overlay"><div className="drop-overlay-card"><Upload size={28} /><strong>Drop to upload</strong><span>Your files will be added to this folder</span></div></div>}
       {uploads.length > 0 && <UploadTray uploads={uploads} cancel={cancel} clearCompleted={clearCompleted} />}
     </div>

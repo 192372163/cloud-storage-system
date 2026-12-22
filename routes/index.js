@@ -1,3 +1,4 @@
+import billingRoutes from './billing.routes.js';
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import folderRoutes from './folder.routes.js';
@@ -9,6 +10,7 @@ import assistantRoutes from './assistant.routes.js';
 
 const router = Router();
 router.use('/auth', authRoutes);
+router.use('/billing', billingRoutes);
 router.use('/folders', folderRoutes);
 router.use('/files', fileRoutes);
 router.use('/shares', shareRoutes);
