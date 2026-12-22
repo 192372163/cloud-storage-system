@@ -11,7 +11,7 @@ import {
 } from '../src/utils/auth.js';
 
 test('Google popup auth errors have actionable messages', () => {
-  assert.match(getAuthErrorMessage({ code: 'auth/popup-blocked' }), /allow popups/i);
+  assert.match(getAuthErrorMessage({ code: 'auth/popup-blocked' }), /allow pop-?ups/i);
   assert.match(getAuthErrorMessage({ code: 'auth/unauthorized-domain' }), /authorized domains/i);
   assert.match(getAuthErrorMessage({ code: 'auth/popup-closed-by-user' }), /cancelled/i);
 });
