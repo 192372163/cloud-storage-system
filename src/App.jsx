@@ -7,6 +7,7 @@ import DrivePage, { PublicSharePage } from './pages/DrivePages';
 import { EmptyState } from './components/UI';
 import { Cloud } from 'lucide-react';
 import ScreenSharePage, { ScreenShareViewerPage } from './pages/ScreenSharePage';
+import WorkspaceDashboard from './pages/WorkspaceDashboard';
 
 function RequireAuth({ children }) {
   const { user, loading } = useAuth();
@@ -39,6 +40,7 @@ export default function App() {
       <Route path="/ai-search" element={<DrivePage />} />
       <Route path="/duplicates" element={<DrivePage />} />
       <Route path="/activity" element={<DrivePage />} />
+      <Route path="/dashboard" element={<WorkspaceDashboard />} />
       <Route path="/screen-share" element={<ScreenSharePage />} />
     </Route>
     <Route path="*" element={<NotFound />} />

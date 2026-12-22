@@ -7,7 +7,7 @@ import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useDropzone } from 'react-dropzone';
 import {
   Activity, Cloud, Clock3, Copy, Files, HardDrive, LayoutGrid, List, LogOut, Menu,
-  MonitorUp, Moon, Search, Share2, ShieldCheck, Star, Sun, Trash2, Upload, X
+  MonitorUp, Moon, Search, Share2, ShieldCheck, Star, Sun, Trash2, Upload, X, BarChart3
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
@@ -20,6 +20,7 @@ import { formatBytes } from '../utils/format';
 import { BackgroundButton } from './Backgrounds';
 
 const navigation = [
+  { label: 'Dashboard', href: '/dashboard', icon: BarChart3 },
   { label: 'My Drive', href: '/drive', icon: HardDrive },
   { label: 'Starred', href: '/starred', icon: Star },
   { label: 'Recent', href: '/recent', icon: Clock3 },
