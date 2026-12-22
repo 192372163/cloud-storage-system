@@ -20,6 +20,19 @@ export function parseCommand(transcript) {
   if (['how does mcp work', 'how mcp works', 'how do you work'].includes(key)) return { action: 'explainTools' };
   const task = taskCommand(text);
   if (task) return task;
+  const move = text.match(/^(?:move|put|take)\s+(.+?)\s+(?:to|into|in)\s+(?:the\s+)?(?:folder\s+)?(.+)$/i);
+  if (move) {
+    const target = normalize(move[1]).replace(/^the /, '').replace(/^(file|folder) | (file|folder)$/g, '');
+    const type = normalize(move[1]).match(/^(file|folder) | (file|folder)$/)?.slice(1).find(Boolean);
+    return { action: 'move', name: target, type, selected: ['this', 'that', 'it', 'selected'].includes(target), destination: normalize(move[2]) };
+  }
+  const share = text.match(/^(?:share|send)\s+(.+?)(?:\s+(?:with|to)\s+(.+?))?\s+(?:on|via|through|using|to|in)\s+whats?\s*app$/i);
+  if (share) {
+    const raw = normalize(share[1]).replace(/^the /, '');
+    const type = raw.match(/^(file|folder) | (file|folder)$/)?.slice(1).find(Boolean);
+    const name = raw.replace(/^(file|folder) | (file|folder)$/g, '').trim();
+    return { action: 'share', name, type, selected: ['this', 'that', 'it', 'selected'].includes(name), recipient: share[2] };
+  }
   if (key === 'confirm request') return { action: 'confirmRequest' };
   if (['stop listening', 'stop', 'mute', 'mute microphone', 'mute yourself'].includes(key)) return { action: 'stop' };
   const choice = key.match(/^(?:choose|open|select)(?: number| option)? (one|two|three|four|five|[1-5])$/);
@@ -30,20 +43,20 @@ export function parseCommand(transcript) {
   if (['close preview', 'close file'].includes(key)) return { action: 'closePreview' };
   if (key === 'cancel') return { action: 'cancel' };
   if (key === 'confirm share') return { action: 'confirm' };
+  if (key === 'confirm move') return { action: 'confirmMove' };
   if (key === 'open whatsapp' || key === 'open whats app') return { action: 'whatsapp' };
   if (key === 'go back') return { action: 'back' };
   const search = text.match(/^(?:find|search(?: for)?)\s+(.+)$/i);
   if (search) return { action: 'search', query: search[1] };
   const open = text.match(/^(?:please\s+)?(?:open|show|go to|take me to|navigate to)\s+(.+)$/i);
-  const share = text.match(/^(?:share|send)\s+(.+?)(?:\s+(?:with|to)\s+(.+?))?\s+(?:on|via|through|using|to|in)\s+whats?\s*app$/i);
-  if (!open && !share) return { action: 'help' };
-  let name = normalize((open || share)[1]).replace(/^the /, '');
+  if (!open) return { action: 'help' };
+  let name = normalize(open[1]).replace(/^the /, '');
   if (open && pages.has(name)) return { action: 'navigate', path: pages.get(name) };
   const type = name.match(/^(?:file|folder)\b|\b(?:file|folder)$/)?.[0];
   name = name.replace(/^(?:file|folder)\b|\b(?:file|folder)$/g, '').trim().replace(/^(?:called|named) /, '');
   const selected = ['this', 'that', 'selected', 'it', 'this selected'].includes(name);
-  if ((!selected && !name) || (share && /\b(?:to|with)\b/.test(name))) return { action: 'help' };
-  return { action: share ? 'share' : 'open', type, name, selected, recipient: share?.[2] };
+  if (!selected && !name) return { action: 'help' };
+  return { action: 'open', type, name, selected };
 }
 
 export function matchItems(command, items, selected) {

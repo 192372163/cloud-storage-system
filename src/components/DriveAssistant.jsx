@@ -7,6 +7,8 @@ import { getErrorMessage } from '../api/client';
 import useDriveVoice from '../hooks/useDriveVoice';
 import { useAssistantTasks } from '../hooks/useAssistantTasks';
 import { navigationFolders } from '../api/folders';
+import { moveFolder } from '../api/folders';
+import { moveFile } from '../api/files';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../utils/driveCommands';
 
 
@@ -28,6 +30,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   const webUntil = useRef(0);
   const [destination, setDestination] = useState('');
   const [pending, setPending] = useState(null);
+  const [movePlan, setMovePlan] = useState(null);
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [welcome, setWelcome] = useState(() => {
@@ -115,6 +118,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   useLayoutEffect(() => {
     webUntil.current = 0;
     setDestination('');
+    setMovePlan(null);
     lookup.current++;
     setChoices([]);
     shareSequence.current++;
@@ -177,6 +181,42 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     }
   }
 
+  async function planMove(command, request) {
+    setVisible(true);
+    const view = drive.current;
+    const matches = view ? matchItems(command, view.items, view.selected) : [];
+    if (matches.length !== 1 || matches[0].share) return setMessage('Select one owned file or folder and try again.');
+    try {
+      const root = command.destination === 'my drive' || command.destination === 'drive';
+      const folders = root ? [] : await queryClient.fetchQuery({
+        queryKey: ['drive', 'navigation-folders', userId], queryFn: navigationFolders, staleTime: 15000
+      });
+      if (request !== lookup.current || document.hidden) return;
+      const paths = root ? [] : folderPaths(folders, command.destination);
+      if (!root && paths.length !== 1) return setMessage(paths.length ? 'Destination is ambiguous. Say the folder name and its parent, for example Reports in Work.' : 'Destination folder not found.');
+      const target = root ? null : paths[0].at(-1);
+      if (target?.id === matches[0].id) return setMessage('A folder cannot be moved into itself.');
+      setMovePlan({ item: matches[0], target });
+      setMessage('Move ' + matches[0].name + ' to ' + (target?.name || 'My Drive') + '? Say Hey Drive, confirm move, or cancel.');
+    } catch (error) { if (request === lookup.current) setMessage(getErrorMessage(error)); }
+  }
+
+  async function confirmMove() {
+    if (!movePlan || sending.current) return;
+    const { item, target } = movePlan;
+    const current = drive.current?.items.find(entry => entry.id === item.id && entry.type === item.type);
+    if (!current || current.share) { setMovePlan(null); return setMessage('The item changed. Select it again.'); }
+    sending.current = true;
+    setBusy(true);
+    try {
+      await (item.type === 'folder' ? moveFolder(item.id, target?.id) : moveFile(item.id, target?.id));
+      await queryClient.invalidateQueries({ queryKey: ['drive'] });
+      setMessage('Moved ' + item.name + ' to ' + (target?.name || 'My Drive') + '.');
+      setMovePlan(null);
+    } catch (error) { setMessage(getErrorMessage(error)); }
+    finally { sending.current = false; setBusy(false); }
+  }
+
   function run(transcript) {
     let command = parseCommand(transcript);
     if (Date.now() < webUntil.current) {
@@ -213,15 +253,18 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     }
     setChoices([]);
     if (command.action === 'confirm') return confirm();
+    if (command.action === 'confirmMove') return confirmMove();
     if (command.action === 'whatsapp') {
       if (!pending || !link) return setMessage('First ask to share a file or folder on WhatsApp.');
       window.open(link, '_blank', 'noopener,noreferrer');
       return;
     }
     setPending(null);
+    setMovePlan(null);
     setLink('');
     setMessage('');
     if (tasks.handleTask(command)) return;
+    if (command.action === 'move') return planMove(command, request);
     tasks.clear();
     if (command.action === 'browser') {
       webUntil.current = Date.now() + 18000;
@@ -305,6 +348,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   });
 
   function togglePanel() {
+    setMovePlan(null);
     webUntil.current = 0;
     setDestination('');
     if (visible) {
@@ -361,6 +405,11 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
         {enabled && <p className="break-words rounded-lg bg-slate-50 p-2 text-xs">{heard ? 'Heard: ' + heard : listening ? 'Speak now' : 'Waiting for microphone…'}</p>}
       </> : <p>Voice input is unavailable here. Use Chrome or type below.</p>}
       {!tasks.draft && !tasks.answer && !tasks.working && !pending && <div className="text-xs leading-6 text-slate-600">
+        <p>“Hey Drive, move this file to folder College”</p>
+        <p>“Hey Drive, move folder Exams to My Drive”</p>
+        <p>“Hey Drive, share this folder on WhatsApp”</p>
+        <p>“Hey Drive, share this file with Ravi on WhatsApp”</p>
+        <p>“Hey Drive, confirm share” to create a view-only link.</p>
         <p>“Hey Drive, open folder Projects”</p>
         <p>“Hey Drive, go to Chrome and search for solar energy”</p>
         <p>“Hey Drive, search YouTube for guitar lessons”</p>
@@ -397,6 +446,10 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
           <button className="btn-secondary" disabled={tasks.working} onClick={() => run('Hey Drive save as text')}>Save text</button>
         </div>
       </article>}
+      {movePlan && <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs">
+        <button type="button" className="btn-primary" disabled={busy} onClick={confirmMove}>Confirm move</button>
+        <button type="button" className="ml-2" disabled={busy} onClick={() => run('Hey Drive cancel')}>Cancel</button>
+      </div>}
       {pending && !link && <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs leading-5" role="status">
         <p className="break-words">Anyone with the link can view <strong>{pending.name}</strong>{pending.type === 'folder' ? ' and its contents' : ''} for 24 hours.</p>
         {pending.recipient && <p>Choose <strong>{pending.recipient}</strong> yourself in WhatsApp.</p>}

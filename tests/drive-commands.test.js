@@ -17,6 +17,18 @@ test('browser commands keep Drive searches separate and restrict external destin
   assert.equal(parseCommand('open Chrome'), null);
 });
 
+test('move and WhatsApp commands identify the item and destination', () => {
+  const parse = text => parseCommand('Hey Drive, ' + text);
+  assert.deepEqual(parse('move this file to folder College'), {
+    action: 'move', name: 'this', type: 'file', selected: true, destination: 'college'
+  });
+  assert.equal(parse('move folder Exams to My Drive').destination, 'my drive');
+  assert.equal(parse('confirm move').action, 'confirmMove');
+  assert.equal(parse('share this folder on WhatsApp').selected, true);
+  assert.equal(parse('share this file with Ravi on WhatsApp').recipient, 'Ravi');
+  assert.equal(parse('send folder College via WhatsApp').name, 'college');
+});
+
 test('wake phrase and MCP questions stay local', () => {
   assert.equal(parseCommand('Hey, Drive!').action, 'wake');
   assert.equal(parseCommand('Hey Drive, are you listening?').action, 'wake');
