@@ -1,4 +1,4 @@
-import { iceServers } from './ice.js';
+import { sessionIceServers } from './ice.js';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import AppError from '../utils/AppError.js';
 import { COLLECTIONS, database, documentData, Timestamp } from './firestore.service.js';
@@ -68,7 +68,7 @@ export async function createScreenShare(ownerId) {
     createdAt,
     expiresAt
   });
-  return { sessionId, code, iceServers: iceServers(sessionId), expiresAt: expiresAt.toDate() };
+  return { sessionId, code, iceServers: await sessionIceServers(sessionId), expiresAt: expiresAt.toDate() };
 }
 
 export async function pairScreenShare(code) {
@@ -98,7 +98,7 @@ export async function pairScreenShare(code) {
       pairedAt: Timestamp.now()
     });
   });
-  return { sessionId: ref.id, viewerToken, iceServers: iceServers(ref.id) };
+  return { sessionId: ref.id, viewerToken, iceServers: await sessionIceServers(ref.id) };
 }
 
 async function requireOwner(sessionId, ownerId) {
