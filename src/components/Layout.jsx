@@ -12,6 +12,8 @@ import {
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { VoiceLockProvider, useVoiceLock } from '../context/VoiceLockContext';
+import VoiceGate from './VoiceGate';
 import { useProfile } from '../hooks/useDrive';
 import { useUpload } from '../hooks/useUpload';
 import { formatBytes } from '../utils/format';
@@ -30,7 +32,19 @@ const navigation = [
 ];
 
 export default function ProtectedLayout() {
+  const { user } = useAuth();
+  const { data: profile } = useProfile();
+  const userName = profile?.name || user?.displayName || user?.email?.split('@')[0] || 'Your account';
+  return (
+    <VoiceLockProvider key={user?.uid ?? 'guest'} userName={userName}>
+      <ProtectedLayoutInner />
+    </VoiceLockProvider>
+  );
+}
+
+function ProtectedLayoutInner() {
   const { user, logout } = useAuth();
+  const { voiceVerified } = useVoiceLock();
   const { data: profile, error: profileError, isLoading: loadingProfile, isFetching, refetch } = useProfile();
   const drive = useRef(null);
   const { folderId } = useParams();
@@ -51,6 +65,7 @@ export default function ProtectedLayout() {
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
     noClick: true,
     noKeyboard: true,
+    disabled: !voiceVerified,
     onDrop: startUploads
   });
   const location = useLocation();
@@ -109,7 +124,7 @@ export default function ProtectedLayout() {
         <button type="button" className="icon-button lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close menu"><X size={19} /></button>
       </div>
       <div className="px-4">
-        <button type="button" className="upload-button w-full" onClick={open}>
+        <button type="button" className="upload-button w-full" onClick={open} disabled={!voiceVerified}>
           <Upload size={17} strokeWidth={2.2} /> Upload files
         </button>
       </div>
@@ -198,6 +213,7 @@ export default function ProtectedLayout() {
       {plansOpen && profile && <StoragePlans key={user.uid} uid={user.uid} profile={profile} refresh={refetch} close={() => setPlansOpen(false)} />}
       {isDragActive && <div className="drop-overlay"><div className="drop-overlay-card"><Upload size={28} /><strong>Drop to upload</strong><span>Your files will be added to this folder</span></div></div>}
       {uploads.length > 0 && <UploadTray uploads={uploads} cancel={cancel} clearCompleted={clearCompleted} />}
+      <VoiceGate userName={userName} onLogout={handleLogout} />
     </div>
   );
 }

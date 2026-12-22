@@ -12,9 +12,11 @@ import { moveFile } from '../api/files';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../utils/driveCommands';
 import { personalCommand } from '../utils/personalVoice';
 import { spokenRequest } from '../utils/spokenRequests';
+import { useVoiceLock } from '../context/VoiceLockContext';
 
 
 export default function DriveAssistant({ drive, name, ready, userId }) {
+  const { voiceVerified, verify } = useVoiceLock();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -223,6 +225,13 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   }
 
   function run(transcript) {
+    if (!voiceVerified) {
+      const cleaned = transcript.replace(/^hey[\s,]+drive\b[\s,:-]*/i, '').trim();
+      const result = verify(cleaned);
+      setVisible(true);
+      setMessage(result.message);
+      return;
+    }
     let command = parseCommand(transcript);
     if (Date.now() < webUntil.current) {
       const next = transcript.trim().replace(/^hey[\s,]+drive\b[\s,:-]*/i, '');
@@ -336,6 +345,12 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
 
   useLayoutEffect(() => {
     handle.current = transcript => {
+      if (!voiceVerified) {
+        const result = verify(transcript);
+        setVisible(true);
+        setMessage(result.message);
+        return;
+      }
       const personalized = personalCommand(transcript, name);
       if (personalized) return run('Hey Drive ' + spokenRequest(personalized.replace(/^Hey Drive\s*/i, '')));
       if (visible) {
