@@ -82,6 +82,14 @@ export function folderPaths(folders, name) {
   return results;
 }
 
-export function whatsappUrl(name, url) {
-  return 'https://wa.me/?text=' + encodeURIComponent(name + '\nView-only link (expires in 24 hours)\n' + url);
+export function whatsappUrl(name, url, expiry = 'expires in 24 hours') {
+  const label = expiry ? 'View-only link (' + expiry + ')' : 'View-only link';
+  return 'https://wa.me/?text=' + encodeURIComponent(name + '\n' + label + '\n' + url);
+}
+
+export function whatsappShareUrl(name, share) {
+  if (!share?.url || !share.token || share.sharedWithUid || share.permission !== 'viewer') return null;
+  const expiry = share.expiresAt ? new Date(share.expiresAt) : null;
+  if (expiry && !(expiry.getTime() > Date.now())) return null;
+  return whatsappUrl(name, share.url, expiry ? 'expires ' + expiry.toUTCString() : '');
 }

@@ -1,3 +1,4 @@
+import { whatsappShareUrl } from '../utils/driveCommands';
 import { rankFiles } from '../utils/driveSearch';
 import { shareSelection } from '../utils/shareSelection';
 import { shareDraft } from '../utils/shareDraft';
@@ -8,7 +9,7 @@ import {
   ArrowLeft, ArrowUpDown, Check, ChevronDown, ChevronRight,
   Copy, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText,
   Filter, FolderPlus, Grid2X2, HardDrive, LayoutGrid, List, LoaderCircle,
-  Mail, MoveRight, Pencil, Plus, Search, Share2, Star, Trash2, Upload, X
+  Mail, MessageCircle, MoveRight, Pencil, Plus, Search, Share2, Star, Trash2, Upload, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api, getErrorMessage } from '../api/client';
@@ -612,19 +613,20 @@ function ShareDialog({ open, item, onClose }) {
   const [publicDraft, setPublicDraft] = useState(null);
   const [permission, setPermission] = useState('viewer');
   const [expires, setExpires] = useState('');
-  const [link, setLink] = useState('');
+  const [activeLink, setActiveLink] = useState(null);
+  const link = activeLink?.url;
+  const whatsapp = whatsappShareUrl(item?.name, activeLink);
   const [busy, setBusy] = useState(false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item?.id] });
-  const generateLink = async (recipient) => {
+  const generateLink = async (recipient, defaultExpiry = null) => {
     const result = await sharesApi.createPublicLink(
       resourceType,
       item.id,
-      expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
+      expires ? new Date(`${expires}T23:59:59`).toISOString() : defaultExpiry,
       recipient
     );
-    const url = result.url;
     setPublicDraft(null);
-    setLink(url);
+    setActiveLink({ ...result.share, url: result.url });
     await queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item.id] });
     return result;
   };
@@ -634,6 +636,13 @@ function ShareDialog({ open, item, onClose }) {
       const { url } = await generateLink();
       await navigator.clipboard.writeText(url);
       toast.success('Public link copied');
+    } catch (error) { toast.error(getErrorMessage(error)); }
+    finally { setBusy(false); }
+  };
+  const prepareWhatsApp = async () => {
+    setBusy(true);
+    try {
+      await generateLink(undefined, new Date(Date.now() + 86400000).toISOString());
     } catch (error) { toast.error(getErrorMessage(error)); }
     finally { setBusy(false); }
   };
@@ -684,10 +693,8 @@ function ShareDialog({ open, item, onClose }) {
     try {
       await sharesApi.revokeShare(shareId);
       setDraft(current => current?.id === shareId ? null : current);
-      if (publicDraft?.id === shareId) {
-        setPublicDraft(null);
-        setLink('');
-      }
+      setPublicDraft(current => current?.id === shareId ? null : current);
+      setActiveLink(current => current?.id === shareId ? null : current);
       toast.success('Access revoked');
       refresh();
     }
@@ -697,10 +704,10 @@ function ShareDialog({ open, item, onClose }) {
     const url = share.url || (resourceType === 'file'
       ? new URL(api.getUri({ url: `/shares/public/${share.token}/download/${item.id}` }), window.location.origin).href
       : `${window.location.origin}/s/${share.token}`);
-    try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setPublicDraft(null); setLink(url); }
+    try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setPublicDraft(null); setActiveLink({ ...share, url }); }
     catch (error) { toast.error(getErrorMessage(error)); }
   };
-  return <Dialog open={open} onClose={onClose} title={`Share “${item?.name || ''}”`} description="Send an email invitation with the permission you choose, or create a view-only public link." wide>
+  return <Dialog open={open} onClose={onClose} title={`Share “${item?.name || ''}”`} description="Invite by email or share a view-only link through WhatsApp or email." wide>
     <div className="space-y-5">
       <form onSubmit={submitUser} className="share-invite">
         <input type="email" className="text-field flex-1" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Recipient email address" required />
@@ -723,8 +730,24 @@ function ShareDialog({ open, item, onClose }) {
       </div> : <p className="-mt-3 text-xs leading-5 text-slate-400">Recipients can create an account and verify their email to accept. If automatic delivery fails, you can send the invitation from your email app.</p>}
       <div className="share-link-card">
         <div className="flex items-center gap-3"><span className="icon-tile bg-blue-50 text-brand-600"><Share2 size={18} /></span><div><p className="text-sm font-semibold text-slate-800">Public link</p><p className="text-xs text-slate-500">Anyone with the link can view</p></div></div>
-        <div className="mt-4 flex flex-wrap items-end gap-2"><label className="field-label flex-1">Link expires (optional)<input type="date" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} className="text-field mt-1" value={expires} onChange={(event) => setExpires(event.target.value)} /></label><button type="button" className="btn-secondary" onClick={createLink} disabled={busy}>{busy ? 'Creating…' : 'Create link'}</button></div>
+        <div className="mt-4 flex flex-wrap items-end gap-2"><label className="field-label flex-1">Link expires (optional)<input type="date" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} className="text-field mt-1" value={expires} disabled={busy} onChange={(event) => { setExpires(event.target.value); setActiveLink(null); }} /></label><button type="button" className="btn-secondary" onClick={createLink} disabled={busy}>{busy ? 'Creating…' : 'Create link'}</button></div>
         {link && <div className="mt-3 flex items-center gap-2 rounded-lg bg-white p-2"><input className="min-w-0 flex-1 bg-transparent text-xs text-slate-500 outline-none" readOnly value={link} aria-label="Public link" /><button type="button" className="btn-primary !px-3 !py-2" onClick={() => navigator.clipboard.writeText(link).then(() => toast.success('Link copied')).catch((error) => toast.error(getErrorMessage(error)))}><Copy size={14} /> Copy</button></div>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {whatsapp ? (
+            <a className="btn-secondary !text-emerald-700" href={whatsapp} target="_blank" rel="noopener noreferrer">
+              <MessageCircle size={16} /> Open WhatsApp
+            </a>
+          ) : (
+            <button type="button" className="btn-secondary !text-emerald-700" disabled={busy} onClick={prepareWhatsApp}>
+              <MessageCircle size={16} /> Create WhatsApp link
+            </button>
+          )}
+          <p className="min-w-0 flex-1 basis-48 text-xs leading-5 text-slate-500">
+            {whatsapp
+              ? 'Choose a chat, review the link above and press Send in WhatsApp.'
+              : expires ? 'The link will expire on the selected date.' : 'New WhatsApp links expire in 24 hours unless you choose a date.'}
+          </p>
+        </div>
         <form onSubmit={emailLink} className="mt-4 flex flex-wrap gap-2">
           <input type="email" className="text-field min-w-0 flex-1" value={emailLinkTo} onChange={(event) => setEmailLinkTo(event.target.value)} placeholder="Recipient email address" required />
           <button type="submit" className="btn-secondary" disabled={busy}><Mail size={15} /> Email view-only link</button>
@@ -740,6 +763,7 @@ function ShareDialog({ open, item, onClose }) {
           <div className="divide-y divide-slate-100">{shares.data.map((share) => <div key={share.id} className="flex items-center gap-3 py-3">
             <span className="avatar avatar-small">{share.sharedWithUid ? share.sharedWithUid.slice(0, 1).toUpperCase() : <Share2 size={14} />}</span>
             <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-700">{share.sharedWithEmail || (share.sharedWithUid ? `User ${share.sharedWithUid.slice(0, 8)}` : 'Anyone with the link')}</p><p className="text-xs text-slate-400">{share.invitationStatus === 'pending' ? `${share.permission} · ${share.invitationExpiresAt && new Date(share.invitationExpiresAt) <= new Date() ? 'Invitation expired' : 'Invitation pending'}` : share.sharedWithUid ? `${share.permission} access` : 'Public link'}{share.expiresAt ? ` · expires ${formatDate(share.expiresAt)}` : ''}</p></div>
+            {whatsappShareUrl(item.name, share) && <a className="icon-button !text-emerald-700" href={whatsappShareUrl(item.name, share)} target="_blank" rel="noopener noreferrer" aria-label="Share existing link on WhatsApp" title="Share existing link on WhatsApp"><MessageCircle size={16} /></a>}
             {share.token && <button type="button" className="icon-button" aria-label="Copy share link" onClick={() => copyLink(share)}><Copy size={15} /></button>}
             <button type="button" className="text-xs font-semibold text-rose-500 hover:text-rose-700" onClick={() => revoke(share.id)}>Revoke</button>
           </div>)}</div>}
