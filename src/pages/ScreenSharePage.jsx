@@ -367,7 +367,7 @@ export default function ScreenSharePage() {
         <div className="pair-code"><span>{session.code}</span><button type="button" className="icon-button" aria-label="Copy pairing code" onClick={copyCode}><Copy size={17} /></button></div>
         <p className="screen-share-hint">One viewer only. Anyone with this code can join. Share it privately and keep this page open.</p>
         </>}
-        <p className="screen-share-hint">The viewer can point at content with a visual cursor shown here. It cannot click, select files, or control your computer.</p>
+        <p className="screen-share-hint">The viewer can watch your shared screen.</p>
         {connectionError && <p className="mt-3 text-xs leading-5 text-rose-600" role="alert">{connectionError}</p>}
         <button type="button" className="btn-secondary mt-5 mr-2" onClick={togglePause}>{paused ? 'Resume sharing' : 'Pause video'}</button>
         <button type="button" className="btn-danger mt-5" onClick={stopSharing}><StopCircle size={16} /> Stop sharing</button>
@@ -375,7 +375,6 @@ export default function ScreenSharePage() {
       <div className="screen-share-preview" ref={previewWrapRef}>
         <video ref={previewRef} autoPlay muted playsInline />
         <div ref={cursorLayerRef} className="screen-share-cursor-layer" aria-hidden="true">
-          {viewerCursor && <span className="screen-share-cursor" style={{ left: `${viewerCursor.x * 100}%`, top: `${viewerCursor.y * 100}%` }}>Viewer</span>}
         </div>
         <span>{paused ? 'Paused · viewer sees a black screen' : status === 'connected' ? 'Live to another device' : 'Your screen preview'}</span>
       </div>
@@ -577,17 +576,12 @@ export function ScreenShareViewerPage() {
         <div
           className="watch-screen-video-wrap mt-6"
           ref={videoWrapRef}
-          onPointerMove={handlePointerMove}
-          onPointerLeave={handlePointerLeave}
-          aria-label="Shared screen. Move the pointer here to point something out to the sharer."
+          aria-label="Shared screen video"
         >
-          <video ref={videoRef} autoPlay muted playsInline controls />
-          <div ref={cursorLayerRef} className="screen-share-cursor-layer" aria-hidden="true">
-            {cursorPosition && <span className="screen-share-cursor screen-share-cursor-local" style={{ left: `${cursorPosition.x * 100}%`, top: `${cursorPosition.y * 100}%` }}>You</span>}
-          </div>
+          <video ref={videoRef} autoPlay muted playsInline style={{ cursor: 'none', pointerEvents: 'none' }} />
           {status !== 'connected' && <div className="watch-screen-overlay">{status === 'error' ? error : 'Waiting for the shared screen…'}</div>}
         </div>
-        <div className="mt-4 flex items-center justify-between gap-3"><p className="text-xs text-slate-500">{status === 'connected' ? (route || 'Connected live') : status === 'error' ? 'Connection failed' : 'Connecting securely…'}{status === 'connected' && <span className="ml-2">Move here to point something out; this does not control the shared computer.</span>}</p><button type="button" className="btn-secondary" onClick={leave}>Leave</button></div>
+        <div className="mt-4 flex items-center justify-between gap-3"><p className="text-xs text-slate-500">{status === 'connected' ? (route || 'Connected live') : status === 'error' ? 'Connection failed' : 'Connecting securely…'}</p><button type="button" className="btn-secondary" onClick={leave}>Leave</button></div>
       </>}
     </section>
   </main>;
