@@ -19,6 +19,7 @@ import {
   useActivity, useContents, useDuplicates, useFilesPage, useResourceActions, useShared, useTrash
 } from '../hooks/useDrive';
 import { EmptyState, FileIcon, PreviewDialog, Skeleton, StarMark, Dialog } from '../components/UI';
+import DocumentWorkbench from '../components/DocumentWorkbench';
 import { formatBytes, formatDate, fileKind } from '../utils/format';
 
 const headings = {
@@ -243,6 +244,7 @@ export default function DrivePage() {
         </div>
       </div>
 
+      {isAI && <DocumentWorkbench />}
       {searchMode && <div className="search-summary"><Search size={16} /><span>Results for <strong>{searchText || 'your search'}</strong></span>{searchPages.isFetching && <LoaderCircle size={15} className="animate-spin text-brand-600" />}{filtersOpen && <div className="filter-fields">
         <label>Type<select value={filters.type} onChange={(event) => setFilters((state) => ({ ...state, type: event.target.value }))}>{typeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         <label>From<input type="date" value={filters.from} onChange={(event) => setFilters((state) => ({ ...state, from: event.target.value }))} /></label>
