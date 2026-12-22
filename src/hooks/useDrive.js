@@ -49,7 +49,7 @@ export function useFilesPage(page, folderId) {
       if (page === 'recent') return filesApi.getRecentFiles();
       return foldersApi.getFolderContents(folderId);
     },
-    enabled: !['trash', 'shared', 'search'].includes(page)
+    enabled: page === 'starred' || page === 'recent'
   });
 }
 

@@ -259,10 +259,10 @@ export default function DrivePage() {
         <button type="button" className="text-rose-600" onClick={bulkDelete}><Trash2 size={15} /> Delete</button>
       </div>}
 
-      <div className="sort-row">
+      {!isActivity && <div className="sort-row">
         <span>{isDrive && folderId ? 'Folder contents' : 'Your files'}</span>
         <label className="sort-select"><ArrowUpDown size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort items">{isAI && <option value="relevance">Relevance</option>}<option value="name">Name</option><option value="date">Last modified</option><option value="size">File size</option></select><ChevronDown size={13} /></label>
-      </div>
+      </div>}
 
       {isDuplicates && duplicatesQuery.data?.length > 0 && <div className="search-summary">
         <Copy size={16} />
@@ -271,7 +271,7 @@ export default function DrivePage() {
       {isActivity && <div className="activity-list">
         {activityQuery.isLoading && <p className="py-8 text-center text-xs text-slate-400">Loading activity…</p>}
         {activityQuery.error && <p className="py-8 text-center text-xs text-rose-600">{getErrorMessage(activityQuery.error)}</p>}
-        {!activityQuery.isLoading && !(activityQuery.data || []).length && <p className="py-8 text-center text-xs text-slate-400">No file activity yet.</p>}
+        {!activityQuery.isLoading && !activityQuery.error && !(activityQuery.data || []).length && <p className="py-8 text-center text-xs text-slate-400">No file activity yet.</p>}
         {(activityQuery.data || []).map((entry) => <div key={entry.id} className="activity-row">
           <span className="activity-icon"><Download size={15} /></span>
           <div className="min-w-0 flex-1"><strong className="block truncate">{entry.fileName}</strong><small>{entry.action === 'download' ? 'Downloaded' : entry.action} · {formatDate(entry.createdAt)}</small></div>
@@ -282,7 +282,7 @@ export default function DrivePage() {
       {error && !loading && <div className="error-state"><span className="empty-state-icon text-rose-500"><HardDrive size={23} /></span><h3>We couldn’t load this view</h3><p>{getErrorMessage(error)}</p><button className="btn-secondary mt-4" onClick={() => currentQuery.refetch?.()}>Try again</button></div>}
       {includeFolders && folderNames.isError && <p role="alert">Folder search unavailable. Showing file results only.</p>}
       {isEmpty && isAI && searchPages.hasNextPage && <p>No matches in the files loaded so far. Load more to continue.</p>}
-      {isEmpty && !(isAI && searchPages.hasNextPage) && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
+      {isEmpty && !isActivity && !(isAI && searchPages.hasNextPage) && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
         title={emptyTitle(page, searchText)}
         message={emptyMessage(page)}
         action={isDrive && <button className="btn-primary" onClick={onUpload}><Upload size={16} /> Upload your first file</button>} />}
