@@ -11,6 +11,7 @@ import { moveFolder } from '../api/folders';
 import { moveFile } from '../api/files';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../utils/driveCommands';
 import { personalCommand } from '../utils/personalVoice';
+import { spokenRequest } from '../utils/spokenRequests';
 
 
 export default function DriveAssistant({ drive, name, ready, userId }) {
@@ -336,7 +337,13 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
   useLayoutEffect(() => {
     handle.current = transcript => {
       const personalized = personalCommand(transcript, name);
-      if (personalized) return run(personalized);
+      if (personalized) return run('Hey Drive ' + spokenRequest(personalized.replace(/^Hey Drive\s*/i, '')));
+      if (visible) {
+        const normalized = spokenRequest(transcript);
+        const candidate = 'Hey Drive ' + normalized;
+        const action = parseCommand(candidate)?.action;
+        if (['folder', 'search', 'navigate', 'open', 'browser', 'launch', 'stop'].includes(action)) return run(candidate);
+      }
       if (Date.now() < followUp.current) {
         followUp.current = 0;
         const next = 'Hey Drive ' + transcript;
