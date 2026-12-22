@@ -14,7 +14,7 @@ import {
   updateProfile
 } from 'firebase/auth';
 import { auth, firebaseConfigured } from '../firebase';
-import { consumeGoogleAttempt, getAuthErrorMessage, googleLogin } from '../utils/auth';
+import { consumeGoogleAttempt, getAuthErrorMessage, googleLogin, googleRedirectSupported, isEmbeddedFrame } from '../utils/auth';
 
 const AuthContext = createContext(null);
 const configurationMessage = 'Add your Firebase web app values to the VITE_FIREBASE_* settings in .env, then restart Vite.';
@@ -34,10 +34,11 @@ export function AuthProvider({ children }) {
     }
     let active = true;
     // Strict Mode replays effects. Read the one-time redirect result only once.
-    redirectResult.current ??= getRedirectResult(auth);
+    redirectResult.current ??= Promise.all([getRedirectResult(auth), auth.authStateReady()])
+      .then(([result]) => result);
     redirectResult.current.then((result) => {
       if (active && consumeGoogleAttempt() && !result?.user && !auth.currentUser) {
-        setRedirectError('Google returned without signing you in. Open this page in Chrome or Edge and allow popups for this site.');
+        setRedirectError('The previous sign-in did not finish. Select Continue with Google to try again in a popup.');
       }
     }).catch((error) => {
       if (!active) return;
@@ -49,6 +50,7 @@ export function AuthProvider({ children }) {
       const uid = nextUser?.uid ?? null;
       if (activeUid.current !== null && activeUid.current !== uid) queryClient.clear();
       activeUid.current = uid;
+      if (nextUser) setRedirectError('');
       setUser(nextUser);
       setLoading(false);
     });
@@ -100,7 +102,9 @@ export function AuthProvider({ children }) {
       // Keep the app open so session restoration does not depend on cross-site storage.
       return googleLogin(
         () => signInWithPopup(auth, provider),
-        () => signInWithRedirect(auth, provider),
+        googleRedirectSupported(auth.config.authDomain, window.location, isEmbeddedFrame())
+          ? () => signInWithRedirect(auth, provider)
+          : null,
         returnTo
       );
     },
