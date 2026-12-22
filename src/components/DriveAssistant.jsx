@@ -10,6 +10,7 @@ import { navigationFolders } from '../api/folders';
 import { moveFolder } from '../api/folders';
 import { moveFile } from '../api/files';
 import { folderPaths, matchItems, parseCommand, whatsappUrl } from '../utils/driveCommands';
+import { personalCommand } from '../utils/personalVoice';
 
 
 export default function DriveAssistant({ drive, name, ready, userId }) {
@@ -37,12 +38,15 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     try { return localStorage.getItem('drive-welcome') !== 'off'; } catch { return true; }
   });
 
-  const { enabled, listening, toggle, speak, silence, speaking, supported, heard, local, changeEngine, canSwitch } = useDriveVoice(userId, handle, error => {
+  const { enabled, listening, toggle, speak: speakRaw, silence, speaking, supported, heard, local, changeEngine, canSwitch } = useDriveVoice(userId, handle, error => {
     setMessage(error);
     setVisible(true);
   });
+  function speak(text, ...args) {
+    return speakRaw(text.replaceAll('Hey Drive', name.split(' ')[0]), ...args);
+  }
   function setMessage(text) {
-    displayMessage(text);
+    displayMessage(text.replaceAll('Hey Drive', name.split(' ')[0]));
     if (text) speak(text.slice(0, 280));
   }
   const tasks = useAssistantTasks({ drive, setVisible, setMessage, speak });
@@ -65,7 +69,7 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
     if (!ready || !welcome || greeted.current) return undefined;
     const greet = () => {
       if (greeted.current || document.hidden) return;
-      speak('Welcome, ' + name + '!' + (enabled ? ' Say Hey Drive when you need me.' : ''), true,
+      speak('Welcome, ' + name + '!' + (enabled ? ' Say ' + name.split(' ')[0] + ' when you need me.' : ''), true,
         () => { greeted.current = true; });
     };
     // Some browsers block audible playback until the first interaction.
@@ -331,19 +335,16 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
 
   useLayoutEffect(() => {
     handle.current = transcript => {
-      if (visible && !parseCommand(transcript) && Date.now() >= webUntil.current) {
-        const direct = 'Hey Drive ' + transcript;
-        if (['navigate', 'open', 'back', 'browser', 'stop', 'closePreview', 'search', 'cancel'].includes(parseCommand(direct)?.action)) return run(direct);
-      }
-      if (Date.now() < followUp.current && !parseCommand(transcript)) {
+      const personalized = personalCommand(transcript, name);
+      if (personalized) return run(personalized);
+      if (Date.now() < followUp.current) {
         followUp.current = 0;
         const next = 'Hey Drive ' + transcript;
         const command = parseCommand(next);
         // Sensitive actions still require the full wake phrase.
         if (['browser', 'launch', 'navigate', 'open', 'search', 'back', 'help', 'explainTools', 'stop', 'topic', 'cancel'].includes(command?.action)) return run(next);
-        return setMessage('Please repeat that command starting with Hey Drive.');
+        return setMessage('Please repeat that command starting with ' + name.split(' ')[0] + '.');
       }
-      run(transcript);
     };
   });
 
@@ -398,25 +399,12 @@ export default function DriveAssistant({ drive, name, ready, userId }) {
             <option value="local">On-device English</option>
           </select>
         </label>}
-        <p className="text-xs leading-5 text-slate-600">{local ? 'Audio is transcribed on this device. First use downloads a 41 MB English model.' : 'Your browser may process speech online.'} While this panel is open, say “Open recent files”. For other commands start with “Hey Drive”.</p>
+        <p className="text-xs leading-5 text-slate-600">{local ? 'Audio is transcribed on this device. First use downloads a 41 MB English model.' : 'Your browser may process speech online.'} Say your name, {name.split(' ')[0]}, followed by your request.</p>
         <button type="button" className={enabled ? 'btn-danger w-full' : 'btn-primary w-full'} onClick={enabled ? mute : unmute}>
           {enabled ? <><MicOff size={16}/> {speaking ? 'Speaking · Mute' : listening ? 'Listening · Mute' : local ? 'Loading speech · Mute' : 'Starting · Mute'}</> : <><Mic size={16}/> Unmute</>}
         </button>
         {enabled && <p className="break-words rounded-lg bg-slate-50 p-2 text-xs">{heard ? 'Heard: ' + heard : listening ? 'Speak now' : 'Waiting for microphone…'}</p>}
       </> : <p>Voice input is unavailable here. Use Chrome or type below.</p>}
-      {!tasks.draft && !tasks.answer && !tasks.working && !pending && <div className="text-xs leading-6 text-slate-600">
-        <p>“Hey Drive, move this file to folder College”</p>
-        <p>“Hey Drive, move folder Exams to My Drive”</p>
-        <p>“Hey Drive, share this folder on WhatsApp”</p>
-        <p>“Hey Drive, share this file with Ravi on WhatsApp”</p>
-        <p>“Hey Drive, confirm share” to create a view-only link.</p>
-        <p>“Hey Drive, open folder Projects”</p>
-        <p>“Hey Drive, go to Chrome and search for solar energy”</p>
-        <p>“Hey Drive, search YouTube for guitar lessons”</p>
-        <p>“Hey Drive, create a PDF about solar energy”</p>
-        <p>“Hey Drive, summarize this file”</p>
-        <p>“Hey Drive, create folder Research”</p>
-      </div>}
       <form className="flex items-center gap-1" onSubmit={event => {
         event.preventDefault();
         if (input.trim()) run(/^hey[\s,]+drive\b/i.test(input) ? input : 'Hey Drive ' + input);

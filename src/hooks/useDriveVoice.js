@@ -11,6 +11,8 @@ export default function useDriveVoice(userId, handle, onError) {
   });
   const Recognition = local ? LocalSpeech : NativeSpeech;
   const [heard, setHeard] = useState('');
+  const heardTimer = useRef(null);
+  useEffect(() => () => clearTimeout(heardTimer.current), []);
   function changeEngine(value) {
     setLocal(value);
     setHeard('');
@@ -114,6 +116,8 @@ export default function useDriveVoice(userId, handle, onError) {
             const text = event.results[i][0].transcript.trim();
             if (!text) continue;
             setHeard(text);
+            clearTimeout(heardTimer.current);
+            if (event.results[i].isFinal) heardTimer.current = setTimeout(() => setHeard(''), 3000);
             if (event.results[i].isFinal) handle.current(text);
           }
         };
