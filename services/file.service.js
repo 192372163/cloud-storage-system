@@ -1,3 +1,4 @@
+import { effectiveLimit } from './billing.service.js';
 import { config } from '../config/env.js';
 import AppError from '../utils/AppError.js';
 import { requireAccess } from './access.service.js';
@@ -99,7 +100,7 @@ async function reserveStorage(uid, bytes) {
     const userSnapshot = await transaction.get(userRef);
     if (!userSnapshot.exists) throw new AppError('User profile not found', 404, 'PROFILE_NOT_FOUND');
     const user = userSnapshot.data();
-    if (user.storageUsed + bytes > user.storageLimit) {
+    if (user.storageUsed + bytes > effectiveLimit(user)) {
       throw new AppError('Storage quota exceeded', 413, 'STORAGE_QUOTA_EXCEEDED');
     }
     transaction.update(userRef, {

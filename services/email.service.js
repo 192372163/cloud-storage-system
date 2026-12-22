@@ -7,9 +7,14 @@ export function isSmtpConfigured(smtp = config.smtp) {
   return Boolean(host && user && password && from);
 }
 
+export function missingGmailSettings(gmail = config.gmail) {
+  const names = { clientId: 'GMAIL_CLIENT_ID', clientSecret: 'GMAIL_CLIENT_SECRET',
+    refreshToken: 'GMAIL_REFRESH_TOKEN', sender: 'GMAIL_SENDER' };
+  return Object.keys(names).filter(key => !gmail[key]?.trim()).map(key => names[key]);
+}
+
 export function gmailConfigured() {
-  const { clientId, clientSecret, refreshToken, sender } = config.gmail;
-  return Boolean(clientId && clientSecret && refreshToken && sender);
+  return missingGmailSettings().length === 0;
 }
 
 export function emailConfigured() {

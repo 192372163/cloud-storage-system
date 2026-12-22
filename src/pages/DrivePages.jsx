@@ -1,3 +1,6 @@
+import { whatsappShareUrl } from '../utils/driveCommands';
+import { rankFiles } from '../utils/driveSearch';
+import { shareSelection } from '../utils/shareSelection';
 import { shareDraft } from '../utils/shareDraft';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,10 +9,10 @@ import {
   ArrowLeft, ArrowUpDown, Check, ChevronDown, ChevronRight,
   Copy, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText,
   Filter, FolderPlus, Grid2X2, HardDrive, LayoutGrid, List, LoaderCircle,
-  Mail, MoveRight, Pencil, Plus, Search, Share2, Star, Trash2, Upload, X
+  Mail, MessageCircle, MoveRight, Pencil, Plus, Search, Share2, Star, Trash2, Upload, X
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { getErrorMessage } from '../api/client';
+import { api, getErrorMessage } from '../api/client';
 import { downloadFile, searchFiles, summarizeFile } from '../api/files';
 import {
   driveKeys, foldersApi, sharesApi, trashApi,
@@ -44,7 +47,8 @@ export default function DrivePage() {
   const searchMode = path === '/search' || isAI;
   const page = searchMode ? 'search' : isTrash ? 'trash' : isShared ? 'shared' : isDuplicates ? 'duplicates' : isActivity ? 'activity' : isAI ? 'ai-search' : path.slice(1) || 'drive';
   const parentData = location.state?.breadcrumbs || [];
-  const [sort, setSort] = useState('name');
+  const [sort, setSort] = useState(isAI ? 'relevance' : 'name');
+  useEffect(() => setSort(isAI ? 'relevance' : 'name'), [isAI]);
   const [selected, setSelected] = useState([]);
   const [activeDialog, setActiveDialog] = useState('');
   const [activeItem, setActiveItem] = useState(null);
@@ -66,14 +70,20 @@ export default function DrivePage() {
   const sharedQuery = useShared(isShared);
   const duplicatesQuery = useDuplicates(isDuplicates);
   const activityQuery = useActivity(isActivity);
+  const includeFolders = path === '/search' && Boolean(searchText.trim()) && !filters.type && !filters.from && !filters.to;
+  const folderNames = useQuery({
+    queryKey: ['drive', 'folder-names'],
+    queryFn: foldersApi.navigationFolders,
+    enabled: includeFolders
+  });
   const searchPages = useInfiniteQuery({
-    queryKey: ['drive', 'search-pages', searchText, filters],
+    queryKey: ['drive', 'search-pages', isAI ? 'summary' : 'prefix', isAI ? Boolean(searchText.trim()) : searchText, filters],
     queryFn: ({ pageParam }) => searchFiles({
-      name: searchText || undefined,
+      name: isAI ? undefined : searchText || undefined,
       from: filters.from ? new Date(`${filters.from}T00:00:00`).toISOString() : undefined,
       to: filters.to ? new Date(`${filters.to}T23:59:59.999`).toISOString() : undefined,
       cursor: pageParam || undefined,
-      limit: 30
+      limit: isAI ? 100 : 30
     }),
     initialPageParam: undefined,
     getNextPageParam: (lastPage) => lastPage.hasMore ? lastPage.nextCursor : undefined,
@@ -81,7 +91,7 @@ export default function DrivePage() {
   });
 
   const currentQuery = isDrive ? contentsQuery : isTrash ? trashQuery : isShared ? sharedQuery : isDuplicates ? duplicatesQuery : isActivity ? activityQuery : searchMode ? searchPages : pageFiles;
-  const loading = searchMode ? searchPages.isLoading : currentQuery.isLoading;
+  const loading = searchMode ? searchPages.isLoading || (includeFolders && folderNames.isLoading) : currentQuery.isLoading;
   const error = searchMode ? searchPages.error : currentQuery.error;
   const rawItems = useMemo(() => {
     if (isDrive) {
@@ -105,10 +115,17 @@ export default function DrivePage() {
         group.files.map((item) => ({ ...item, type: 'file', duplicateGroup: group, wastedBytes: group.wastedBytes }))
       );
     }
-    if (searchMode) return searchPages.data?.pages.flatMap((result) => result.items.map((item) => ({ ...item, type: 'file' }))) || [];
+    if (searchMode) {
+      const prefix = searchText.trim().toLocaleLowerCase('en');
+      const folders = includeFolders ? (folderNames.data || [])
+        .filter(folder => folder.name.toLocaleLowerCase('en').startsWith(prefix))
+        .map(folder => ({ ...folder, type: 'folder' })) : [];
+      const files = searchPages.data?.pages.flatMap(result => result.items.map(item => ({ ...item, type: 'file' }))) || [];
+      return isAI ? rankFiles(files, searchText) : [...folders, ...files];
+    }
     const data = pageFiles.data;
     return (Array.isArray(data) ? data : []).map((item) => ({ ...item, type: 'file' }));
-  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data]);
+  }, [isDrive, isTrash, isShared, isDuplicates, searchMode, contentsQuery.data, trashQuery.data, sharedQuery.data, duplicatesQuery.data, searchPages.data, pageFiles.data, includeFolders, folderNames.data, searchText, isAI]);
   const items = useMemo(() => {
     const result = rawItems.filter((item) => {
       if (filters.type && searchMode) {
@@ -119,6 +136,7 @@ export default function DrivePage() {
       }
       return true;
     });
+    if (sort === 'relevance') return result;
     const direction = sort === 'name' ? 1 : -1;
     return result.sort((a, b) => {
       if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
@@ -128,8 +146,8 @@ export default function DrivePage() {
     });
   }, [rawItems, sort, filters.type, searchMode]);
   const isEmpty = !loading && !error && items.length === 0;
-  const title = searchMode ? 'Search results' : isDrive && folderId ? (items[0]?.parentName || parentData.at(-1)?.name || 'Folder') : headings[path]?.[0] || 'My Drive';
-  const subtitle = searchMode ? `Showing matches for “${searchText}”` : isDrive && folderId ? 'Files and folders inside this location.' : headings[path]?.[1] || headings['/drive'][1];
+  const title = isAI ? headings[path][0] : searchMode ? 'Search results' : isDrive && folderId ? (items[0]?.parentName || parentData.at(-1)?.name || 'Folder') : headings[path]?.[0] || 'My Drive';
+  const subtitle = isAI ? 'Search file names and saved summaries. Load more to search older files.' : searchMode ? `Showing matches for “${searchText}”` : isDrive && folderId ? 'Files and folders inside this location.' : headings[path]?.[1] || headings['/drive'][1];
   const crumbs = isDrive ? [{ name: 'My Drive', href: '/drive' }, ...parentData.filter((crumb) => crumb.id !== folderId).map((crumb) => ({ name: crumb.name, href: `/drive/folder/${crumb.id}` })), ...(folderId ? [{ name: parentData.at(-1)?.id === folderId ? parentData.at(-1).name : 'Current folder', href: null }] : [])] : [];
 
   const invalidateAll = () => queryClient.invalidateQueries({ queryKey: driveKeys.all });
@@ -235,6 +253,7 @@ export default function DrivePage() {
       {selected.length > 0 && !isTrash && <div className="bulk-toolbar">
         <button type="button" className="icon-button h-7 w-7" aria-label="Clear selection" onClick={() => setSelected([])}><X size={15} /></button>
         <span className="text-xs font-semibold text-slate-700">{selected.length} selected</span>
+        <button type="button" onClick={() => setActiveDialog('bulk-share')}><Share2 size={15} /> Share</button>
         <button type="button" onClick={bulkStar} disabled={!selected.some((item) => item.type === 'file')}><Star size={15} /> Star</button>
         <button type="button" onClick={() => setActiveDialog('bulk-move')}><MoveRight size={15} /> Move</button>
         <button type="button" className="text-rose-600" onClick={bulkDelete}><Trash2 size={15} /> Delete</button>
@@ -242,7 +261,7 @@ export default function DrivePage() {
 
       <div className="sort-row">
         <span>{isDrive && folderId ? 'Folder contents' : 'Your files'}</span>
-        <label className="sort-select"><ArrowUpDown size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort items"><option value="name">Name</option><option value="date">Last modified</option><option value="size">File size</option></select><ChevronDown size={13} /></label>
+        <label className="sort-select"><ArrowUpDown size={14} /><select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort items">{isAI && <option value="relevance">Relevance</option>}<option value="name">Name</option><option value="date">Last modified</option><option value="size">File size</option></select><ChevronDown size={13} /></label>
       </div>
 
       {isDuplicates && duplicatesQuery.data?.length > 0 && <div className="search-summary">
@@ -261,7 +280,9 @@ export default function DrivePage() {
 
       {loading && <Skeleton rows={6} />}
       {error && !loading && <div className="error-state"><span className="empty-state-icon text-rose-500"><HardDrive size={23} /></span><h3>We couldn’t load this view</h3><p>{getErrorMessage(error)}</p><button className="btn-secondary mt-4" onClick={() => currentQuery.refetch?.()}>Try again</button></div>}
-      {isEmpty && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
+      {includeFolders && folderNames.isError && <p role="alert">Folder search unavailable. Showing file results only.</p>}
+      {isEmpty && isAI && searchPages.hasNextPage && <p>No matches in the files loaded so far. Load more to continue.</p>}
+      {isEmpty && !(isAI && searchPages.hasNextPage) && <EmptyState icon={isTrash ? Trash2 : searchMode ? Search : isShared ? Share2 : isDrive ? HardDrive : Star}
         title={emptyTitle(page, searchText)}
         message={emptyMessage(page)}
         action={isDrive && <button className="btn-primary" onClick={onUpload}><Upload size={16} /> Upload your first file</button>} />}
@@ -295,6 +316,7 @@ export default function DrivePage() {
           }
         })}
       />}
+      {activeDialog === 'bulk-share' && <ShareSelectionDialog items={selected} onClose={() => setActiveDialog('')} />}
       {activeDialog === 'share' && <ShareDialog open item={activeItem} onClose={() => setActiveDialog('')} />}
       {activeDialog === 'summary' && <DocumentSummaryDialog item={activeItem} onClose={() => setActiveDialog('')} />}
       {['delete', 'purge', 'bulk-delete', 'empty-trash'].includes(activeDialog) && <ConfirmDialog
@@ -401,7 +423,7 @@ function ItemCollection({ items, view, selected, onSelect, onAction, onOpen, isT
           <td><ItemMenu item={item} onAction={onAction} isTrash={isTrash} isShared={isShared} /></td>
         </tr>)}</tbody>
       </table>
-      {searchMode && <p className="px-4 py-3 text-[11px] text-slate-400">Search includes files only.</p>}
+      {searchMode && <p className="px-4 py-3 text-[11px] text-slate-400">Type and date filters apply to files only.</p>}
     </div>
   );
   return (
@@ -429,7 +451,7 @@ function ItemCollection({ items, view, selected, onSelect, onAction, onOpen, isT
         {item.isEncrypted && <div className="pt-2"><span className="permission-pill">AES-256 encrypted</span></div>}
         {item.duplicateGroup && <div className="pt-2"><span className="permission-pill">{item.duplicateGroup.files.length} copies · {formatBytes(item.wastedBytes)} recoverable</span></div>}
       </article>)}
-      {searchMode && <p className="col-span-full px-1 text-[11px] text-slate-400">Search includes files only.</p>}
+      {searchMode && <p className="col-span-full px-1 text-[11px] text-slate-400">Type and date filters apply to files only.</p>}
     </div>
   );
 }
@@ -523,6 +545,64 @@ function DraftActions({ draft }) {
   </>;
 }
 
+function ShareSelectionDialog({ items, onClose }) {
+  const client = useQueryClient();
+  const [email, setEmail] = useState('');
+  const [permission, setPermission] = useState('viewer');
+  const [rows, setRows] = useState([]);
+  const [done, setDone] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const failed = rows.filter(row => !row.result);
+  const drafts = rows.filter(row => row.result && !row.result.emailSent);
+  const message = [
+    'I shared the following items with you in Cloudspace as a ' + permission + '.',
+    'Sign in with ' + email.trim() + '. Verify this address before accepting invitations within 7 days.',
+    ...drafts.map(({ item, result }) => item.name + '\n' + result.invitationUrl)
+  ].join('\n\n');
+  const draft = shareDraft(email.trim(), drafts.length + ' shared items — Cloudspace', message);
+  const submit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const keep = rows.filter(row => row.result);
+    setDone(keep.length);
+    try {
+      const batch = await shareSelection(rows.length ? failed.map(row => row.item) : items,
+        email.trim(), permission, sharesApi.shareWithUser, count => setDone(keep.length + count));
+      setRows([...keep, ...batch]);
+      client.invalidateQueries({ queryKey: ['shares'] });
+    } finally { setBusy(false); }
+  };
+  return <Dialog open onClose={() => !busy && onClose()} title={'Share ' + items.length + ' items'}
+    description="Private access for one email address. Each item counts toward the invitation limit of 12 per 15 minutes.">
+    <form onSubmit={submit} className="space-y-3">
+      <label className="block">Recipient email
+        <input className="text-field" type="email" required value={email} disabled={busy || rows.some(row => row.result)} onChange={e => setEmail(e.target.value)} />
+      </label>
+      <select className="text-field" aria-label="Permission" value={permission} disabled={busy || rows.some(row => row.result)} onChange={e => setPermission(e.target.value)}>
+        <option value="viewer">Viewer</option><option value="editor">Editor</option>
+      </select>
+      <ul className="max-h-44 overflow-auto break-words text-sm" aria-live="polite">
+        {(rows.length ? rows : items.map(item => ({ item }))).map(({item, result, skipped, error}) =>
+          <li className="py-1" key={item.type + item.id}>{item.name} {skipped ? '— Deferred due to invitation limit' : error ? '— ' + getErrorMessage(error) : result ?
+            (result.pending ? '— Invitation created' : '— Access granted') + (result.emailSent ? ', email sent' : ', email not sent') : ''}</li>)}
+      </ul>
+      {(!rows.length || failed.length > 0) && <button className="btn-primary" disabled={busy}>
+        {busy ? 'Sharing ' + done + ' of ' + items.length : rows.length ? 'Retry unfinished items' : 'Share selected items'}
+      </button>}
+      {!busy && drafts.length > 0 && <section className="space-y-2 text-sm">
+        <p>Automatic email was unavailable for {drafts.length} items. Send the prepared message yourself before closing.</p>
+        <textarea className="text-field" aria-label="Invitation message" rows={4} readOnly value={message} onFocus={e => e.target.select()} />
+        {draft.gmail.length < 1900 && <a className="btn-secondary" href={draft.gmail} target="_blank" rel="noreferrer">Open Gmail draft</a>}
+        <button type="button" className="btn-secondary" onClick={async () => {
+          try { await navigator.clipboard.writeText(message); toast.success('Message copied'); }
+          catch { toast.error('Select and copy the invitation message above.'); }
+        }}>Copy message</button>
+      </section>}
+    </form>
+  </Dialog>;
+}
+
 function ShareDialog({ open, item, onClose }) {
   const queryClient = useQueryClient();
   const resourceType = item?.type || 'file';
@@ -533,19 +613,20 @@ function ShareDialog({ open, item, onClose }) {
   const [publicDraft, setPublicDraft] = useState(null);
   const [permission, setPermission] = useState('viewer');
   const [expires, setExpires] = useState('');
-  const [link, setLink] = useState('');
+  const [activeLink, setActiveLink] = useState(null);
+  const link = activeLink?.url;
+  const whatsapp = whatsappShareUrl(item?.name, activeLink);
   const [busy, setBusy] = useState(false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item?.id] });
-  const generateLink = async (recipient) => {
+  const generateLink = async (recipient, defaultExpiry = null) => {
     const result = await sharesApi.createPublicLink(
       resourceType,
       item.id,
-      expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
+      expires ? new Date(`${expires}T23:59:59`).toISOString() : defaultExpiry,
       recipient
     );
-    const url = result.url;
     setPublicDraft(null);
-    setLink(url);
+    setActiveLink({ ...result.share, url: result.url });
     await queryClient.invalidateQueries({ queryKey: ['shares', resourceType, item.id] });
     return result;
   };
@@ -555,6 +636,13 @@ function ShareDialog({ open, item, onClose }) {
       const { url } = await generateLink();
       await navigator.clipboard.writeText(url);
       toast.success('Public link copied');
+    } catch (error) { toast.error(getErrorMessage(error)); }
+    finally { setBusy(false); }
+  };
+  const prepareWhatsApp = async () => {
+    setBusy(true);
+    try {
+      await generateLink(undefined, new Date(Date.now() + 86400000).toISOString());
     } catch (error) { toast.error(getErrorMessage(error)); }
     finally { setBusy(false); }
   };
@@ -605,10 +693,8 @@ function ShareDialog({ open, item, onClose }) {
     try {
       await sharesApi.revokeShare(shareId);
       setDraft(current => current?.id === shareId ? null : current);
-      if (publicDraft?.id === shareId) {
-        setPublicDraft(null);
-        setLink('');
-      }
+      setPublicDraft(current => current?.id === shareId ? null : current);
+      setActiveLink(current => current?.id === shareId ? null : current);
       toast.success('Access revoked');
       refresh();
     }
@@ -616,12 +702,12 @@ function ShareDialog({ open, item, onClose }) {
   };
   const copyLink = async (share) => {
     const url = share.url || (resourceType === 'file'
-      ? `${window.location.origin}/api/v1/shares/public/${share.token}/download/${item.id}`
+      ? new URL(api.getUri({ url: `/shares/public/${share.token}/download/${item.id}` }), window.location.origin).href
       : `${window.location.origin}/s/${share.token}`);
-    try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setPublicDraft(null); setLink(url); }
+    try { await navigator.clipboard.writeText(url); toast.success('Link copied'); setPublicDraft(null); setActiveLink({ ...share, url }); }
     catch (error) { toast.error(getErrorMessage(error)); }
   };
-  return <Dialog open={open} onClose={onClose} title={`Share “${item?.name || ''}”`} description="Send an email invitation with the permission you choose, or create a view-only public link." wide>
+  return <Dialog open={open} onClose={onClose} title={`Share “${item?.name || ''}”`} description="Invite by email or share a view-only link through WhatsApp or email." wide>
     <div className="space-y-5">
       <form onSubmit={submitUser} className="share-invite">
         <input type="email" className="text-field flex-1" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Recipient email address" required />
@@ -644,8 +730,24 @@ function ShareDialog({ open, item, onClose }) {
       </div> : <p className="-mt-3 text-xs leading-5 text-slate-400">Recipients can create an account and verify their email to accept. If automatic delivery fails, you can send the invitation from your email app.</p>}
       <div className="share-link-card">
         <div className="flex items-center gap-3"><span className="icon-tile bg-blue-50 text-brand-600"><Share2 size={18} /></span><div><p className="text-sm font-semibold text-slate-800">Public link</p><p className="text-xs text-slate-500">Anyone with the link can view</p></div></div>
-        <div className="mt-4 flex flex-wrap items-end gap-2"><label className="field-label flex-1">Link expires (optional)<input type="date" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} className="text-field mt-1" value={expires} onChange={(event) => setExpires(event.target.value)} /></label><button type="button" className="btn-secondary" onClick={createLink} disabled={busy}>{busy ? 'Creating…' : 'Create link'}</button></div>
+        <div className="mt-4 flex flex-wrap items-end gap-2"><label className="field-label flex-1">Link expires (optional)<input type="date" min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)} className="text-field mt-1" value={expires} disabled={busy} onChange={(event) => { setExpires(event.target.value); setActiveLink(null); }} /></label><button type="button" className="btn-secondary" onClick={createLink} disabled={busy}>{busy ? 'Creating…' : 'Create link'}</button></div>
         {link && <div className="mt-3 flex items-center gap-2 rounded-lg bg-white p-2"><input className="min-w-0 flex-1 bg-transparent text-xs text-slate-500 outline-none" readOnly value={link} aria-label="Public link" /><button type="button" className="btn-primary !px-3 !py-2" onClick={() => navigator.clipboard.writeText(link).then(() => toast.success('Link copied')).catch((error) => toast.error(getErrorMessage(error)))}><Copy size={14} /> Copy</button></div>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {whatsapp ? (
+            <a className="btn-secondary !text-emerald-700" href={whatsapp} target="_blank" rel="noopener noreferrer">
+              <MessageCircle size={16} /> Open WhatsApp
+            </a>
+          ) : (
+            <button type="button" className="btn-secondary !text-emerald-700" disabled={busy} onClick={prepareWhatsApp}>
+              <MessageCircle size={16} /> Create WhatsApp link
+            </button>
+          )}
+          <p className="min-w-0 flex-1 basis-48 text-xs leading-5 text-slate-500">
+            {whatsapp
+              ? 'Choose a chat, review the link above and press Send in WhatsApp.'
+              : expires ? 'The link will expire on the selected date.' : 'New WhatsApp links expire in 24 hours unless you choose a date.'}
+          </p>
+        </div>
         <form onSubmit={emailLink} className="mt-4 flex flex-wrap gap-2">
           <input type="email" className="text-field min-w-0 flex-1" value={emailLinkTo} onChange={(event) => setEmailLinkTo(event.target.value)} placeholder="Recipient email address" required />
           <button type="submit" className="btn-secondary" disabled={busy}><Mail size={15} /> Email view-only link</button>
@@ -661,6 +763,7 @@ function ShareDialog({ open, item, onClose }) {
           <div className="divide-y divide-slate-100">{shares.data.map((share) => <div key={share.id} className="flex items-center gap-3 py-3">
             <span className="avatar avatar-small">{share.sharedWithUid ? share.sharedWithUid.slice(0, 1).toUpperCase() : <Share2 size={14} />}</span>
             <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-700">{share.sharedWithEmail || (share.sharedWithUid ? `User ${share.sharedWithUid.slice(0, 8)}` : 'Anyone with the link')}</p><p className="text-xs text-slate-400">{share.invitationStatus === 'pending' ? `${share.permission} · ${share.invitationExpiresAt && new Date(share.invitationExpiresAt) <= new Date() ? 'Invitation expired' : 'Invitation pending'}` : share.sharedWithUid ? `${share.permission} access` : 'Public link'}{share.expiresAt ? ` · expires ${formatDate(share.expiresAt)}` : ''}</p></div>
+            {whatsappShareUrl(item.name, share) && <a className="icon-button !text-emerald-700" href={whatsappShareUrl(item.name, share)} target="_blank" rel="noopener noreferrer" aria-label="Share existing link on WhatsApp" title="Share existing link on WhatsApp"><MessageCircle size={16} /></a>}
             {share.token && <button type="button" className="icon-button" aria-label="Copy share link" onClick={() => copyLink(share)}><Copy size={15} /></button>}
             <button type="button" className="text-xs font-semibold text-rose-500 hover:text-rose-700" onClick={() => revoke(share.id)}>Revoke</button>
           </div>)}</div>}
@@ -742,7 +845,7 @@ function emptyTitle(page, query) {
   if (page === 'shared') return 'Nothing shared with you yet';
   if (page === 'starred') return 'No starred files yet';
   if (page === 'recent') return 'No recent files yet';
-  if (page === 'search') return query ? 'No matching files' : 'Search your files';
+  if (page === 'search') return query ? 'No matching items' : 'Search your files';
   return 'This space is ready for you';
 }
 

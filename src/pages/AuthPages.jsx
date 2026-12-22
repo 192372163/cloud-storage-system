@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { firebaseConfigured } from '../firebase';
-import { clearAuthReturnTo, getAuthErrorMessage, getStoredAuthReturnTo } from '../utils/auth';
+import { clearAuthReturnTo, getAuthErrorMessage, getStoredAuthReturnTo, isEmbeddedFrame } from '../utils/auth';
 
 export function AuthPage({ mode }) {
   const registerMode = mode === 'register';
@@ -108,6 +108,10 @@ export function AuthPage({ mode }) {
           {!firebaseConfigured && <div className="config-notice" role="status">Firebase isn’t configured yet. Add your Firebase web app values to the <code>VITE_FIREBASE_*</code> settings in <code>.env</code>, then restart Vite.</div>}
           <button type="button" className="google-button" onClick={google} disabled={busy || !firebaseConfigured}><GoogleGlyph /> {busy ? 'Please wait…' : 'Continue with Google'}</button>
           {googleError && <p role="alert" className="mt-3 text-sm text-red-700">{googleError}</p>}
+          {(googleError || isEmbeddedFrame()) && <div className="mt-3 text-sm text-slate-600">
+            <a className="font-semibold text-brand-600 underline" href={returnTo} target="_blank" rel="noopener noreferrer">Open CloudSpace in a new tab</a>
+            <p className="mt-1">You can also sign in below if you already have an email and password.</p>
+          </div>}
           <div className="auth-divider"><span>or continue with email</span></div>
           <form onSubmit={submit} className="space-y-4">
             {registerMode && <label className="field-label">Full name<span className="input-wrap"><UserRound size={17} /><input autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Alex Morgan" required maxLength={100} /></span></label>}

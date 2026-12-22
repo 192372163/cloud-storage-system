@@ -25,6 +25,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
   }
   req.user = {
     uid: decoded.uid,
+    provider: decoded.firebase?.sign_in_provider,
     email: decoded.email ? decoded.email.toLowerCase() : null,
     name: decoded.name || null,
     emailVerified: decoded.email_verified === true

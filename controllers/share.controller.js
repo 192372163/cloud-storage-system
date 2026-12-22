@@ -1,3 +1,4 @@
+import { config } from '../config/env.js';
 import * as shareService from '../services/share.service.js';
 import * as folderService from '../services/folder.service.js';
 import * as fileService from '../services/file.service.js';
@@ -57,21 +58,25 @@ export const revoke = asyncHandler(async (req, res) => {
 
 export const publicAccess = asyncHandler(async (req, res) => {
   const { share, resource } = await shareService.getPublicShare(req.params.token, req.query.folderId || null);
+  const base = config.publicAppUrl.replace(/\/$/, '');
+  const download = id => `${base}/api/v1/shares/public/${req.params.token}/download/${id}`;
   if (share.resourceType === 'folder') {
     const contents = await folderService.listContents(resource.ownerId, resource.id, true);
     contents.files = contents.files.map((file) => ({
       ...fileService.publicFile(file),
-      downloadUrl: `/api/v1/shares/public/${req.params.token}/download/${file.id}`
+      downloadUrl: download(file.id)
     }));
     return respond(res, 'Public folder retrieved', {
       resource,
+      share: { resourceType: 'folder' },
       rootFolderId: share.resourceId,
       contents
     });
   }
   respond(res, 'Public file retrieved', {
+    share: { resourceType: 'file' },
     resource: fileService.publicFile(resource),
-    downloadUrl: `/api/v1/shares/public/${req.params.token}/download/${resource.id}`
+    downloadUrl: download(resource.id)
   });
 });
 
@@ -83,6 +88,11 @@ export const publicDownload = asyncHandler(async (req, res) => {
   }
   if (share.resourceType === 'file' && share.resourceId !== file.id) {
     throw new AppError('File is not available through this public link', 404, 'RESOURCE_NOT_FOUND');
+  }
+  if (share.resourceType === 'folder') {
+    if (!file.folderId) throw new AppError('File outside shared folder', 404, 'RESOURCE_NOT_FOUND');
+    // Reuse the public folder traversal, including deleted and moved ancestors.
+    await shareService.getPublicShare(req.params.token, file.folderId);
   }
   const resource = file;
   if (resource.isEncrypted) {

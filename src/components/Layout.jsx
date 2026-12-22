@@ -1,3 +1,6 @@
+import StoragePlans from './StoragePlans';
+import { uploadStatus } from '../utils/uploadStatus';
+import { searchTarget } from '../utils/driveSearch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import DriveAssistant from './DriveAssistant';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -31,7 +34,20 @@ export default function ProtectedLayout() {
   const { data: profile, error: profileError, isLoading: loadingProfile, isFetching, refetch } = useProfile();
   const drive = useRef(null);
   const { folderId } = useParams();
-  const { uploads, startUploads, cancel, clearCompleted } = useUpload(folderId, profile);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const { uploads, startUploads, cancel, clearCompleted } = useUpload(folderId, profile, setPlansOpen);
+  useEffect(() => {
+    const until = profile?.storagePlan?.until;
+    if (!until || until <= Date.now()) return;
+    let timer;
+    const schedule = () => {
+      const remaining = until - Date.now();
+      if (remaining <= 0) return void refetch();
+      timer = window.setTimeout(schedule, Math.min(remaining + 500, 2147483647));
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [profile, refetch]);
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
     noClick: true,
     noKeyboard: true,
@@ -50,24 +66,21 @@ export default function ProtectedLayout() {
     localStorage.setItem('cloudspace-theme', theme);
   }, [theme]);
 
+  const pendingSearch = useRef(null);
   useEffect(() => {
-    if (location.pathname === '/search') {
-      setSearch(new URLSearchParams(location.search).get('q') || '');
-    } else if (location.pathname !== '/search' && search) {
-      setSearch('');
-    }
+    setSearch(['/search', '/ai-search'].includes(location.pathname)
+      ? new URLSearchParams(location.search).get('q') || '' : '');
+    return () => window.clearTimeout(pendingSearch.current);
   }, [location.pathname, location.search]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (search.trim()) {
-        const target = `/search?q=${encodeURIComponent(search.trim())}`;
-        if (target !== location.pathname + location.search) navigate(target);
-      }
-      else if (location.pathname === '/search') navigate('/drive');
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [search]);
+  const changeSearch = (value, immediate = false) => {
+    setSearch(value);
+    window.clearTimeout(pendingSearch.current);
+    const target = searchTarget(location.pathname, value);
+    if (target === location.pathname + location.search) return;
+    if (immediate) navigate(target);
+    else pendingSearch.current = window.setTimeout(() => navigate(target), 300);
+  };
 
   const used = profile?.storageUsed;
   const limit = profile?.storageLimit;
@@ -87,7 +100,7 @@ export default function ProtectedLayout() {
   };
 
   const sideBar = (
-    <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
+    <aside className={`sidebar overflow-y-auto ${mobileOpen ? 'sidebar-open' : ''}`}>
       <div className="flex items-center justify-between px-6 pb-8 pt-7">
         <button type="button" className="brand-lockup" onClick={() => navigate('/drive')} aria-label="Cloudspace home">
           <span className="brand-mark"><Cloud size={21} fill="currentColor" /></span>
@@ -120,6 +133,9 @@ export default function ProtectedLayout() {
           {profile && <div className="storage-track mt-3"><span style={{ width: `${percent}%` }} /></div>}
           <div aria-live="polite" className="mt-2 text-[11px] text-slate-500">
             {profile && <p>{profileError && 'Last known usage · '}{formatBytes(used)} of {formatBytes(limit)} used</p>}
+            {profile && <button type="button" className="mt-2 font-semibold text-brand-600" onClick={() => { setMobileOpen(false); setPlansOpen(true); }}>
+              {used >= limit ? 'Storage full · Upgrade' : profile.storagePlan?.until > Date.now() ? 'Manage storage' : 'Upgrade storage'}
+            </button>}
             {!profile && isFetching && <p>Checking storage…</p>}
             {profileError && !isFetching && <>
               <p className="text-rose-600">{profileStatus === 401 || profileError.code?.startsWith('auth/')
@@ -150,7 +166,12 @@ export default function ProtectedLayout() {
           <button type="button" className="icon-button -ml-2 lg:hidden" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={20} /></button>
           <div className="search-box">
             <Search size={17} className="shrink-0 text-slate-400" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && search.trim() && navigate(`/search?q=${encodeURIComponent(search.trim())}`)} placeholder="Search files and folders" aria-label="Search files and folders" />
+            <input value={search} onChange={event => changeSearch(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) changeSearch(event.currentTarget.value, true);
+              }}
+              placeholder={location.pathname === '/ai-search' ? 'Search names and saved summaries' : 'Search files and folders'}
+              aria-label={location.pathname === '/ai-search' ? 'Search names and saved summaries' : 'Search files and folders'} />
             <kbd className="hidden sm:inline-flex">⌘ K</kbd>
           </div>
           <div className="ml-auto flex items-center gap-2">
@@ -167,8 +188,14 @@ export default function ProtectedLayout() {
             </div>
           </div>
         </header>
-        <main className="page-content"><Outlet context={{ view, changeView, onUpload: open, profile, drive }} /></main>
+        <main className="page-content">
+          {profile && used >= limit && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+            Storage full. Free up space or add monthly storage.
+            <button className="btn-primary" onClick={() => setPlansOpen(true)}>Upgrade storage</button>
+          </div>}
+          <Outlet context={{ view, changeView, onUpload: open, profile, drive }} /></main>
       </div>
+      {plansOpen && profile && <StoragePlans key={user.uid} uid={user.uid} profile={profile} refresh={refetch} close={() => setPlansOpen(false)} />}
       {isDragActive && <div className="drop-overlay"><div className="drop-overlay-card"><Upload size={28} /><strong>Drop to upload</strong><span>Your files will be added to this folder</span></div></div>}
       {uploads.length > 0 && <UploadTray uploads={uploads} cancel={cancel} clearCompleted={clearCompleted} />}
     </div>
@@ -180,7 +207,7 @@ function UploadTray({ uploads, cancel, clearCompleted }) {
   return (
     <section className="upload-tray" aria-label="Upload progress">
       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-        <div><p className="text-sm font-semibold text-ink">{active ? `Uploading ${active} ${active === 1 ? 'file' : 'files'}` : 'Uploads complete'}</p><p className="text-[11px] text-slate-400">{uploads.length} file{uploads.length === 1 ? '' : 's'}</p></div>
+        <div><p className="text-sm font-semibold text-ink">{uploadStatus(uploads)}</p><p className="text-[11px] text-slate-400">{uploads.length} file{uploads.length === 1 ? '' : 's'}</p></div>
         {!active && <button type="button" className="text-xs font-semibold text-brand-600 hover:text-brand-700" onClick={clearCompleted}>Clear</button>}
       </div>
       <div className="max-h-60 overflow-y-auto p-2">
@@ -188,7 +215,7 @@ function UploadTray({ uploads, cancel, clearCompleted }) {
           <Files size={16} className="shrink-0 text-slate-400" />
           <div className="min-w-0 flex-1"><div className="flex justify-between gap-2"><span className="truncate text-xs font-medium text-slate-700">{item.name}</span><span className="text-[10px] text-slate-400">{item.status === 'uploading' ? `${item.progress}%` : item.status}</span></div>
             <div className="storage-track mt-2"><span className={item.status === 'error' ? 'bg-rose-400' : ''} style={{ width: `${item.progress}%` }} /></div>
-            {item.error && <p className="mt-1 truncate text-[10px] text-rose-600" title={item.error}>{item.error}</p>}
+            {item.error && <p className="mt-1 break-words text-xs text-rose-600" title={item.error}>{item.error}</p>}
           </div>
           {item.status === 'uploading' && <button type="button" className="icon-button h-7 w-7" aria-label={`Cancel ${item.name}`} onClick={() => cancel(item.id)}><X size={14} /></button>}
         </div>)}

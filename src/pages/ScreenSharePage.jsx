@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Copy, MonitorUp, ScreenShare, ShieldCheck, StopCircle, Tv2 } from 'lucide-react';
+import { peerRoute } from '../utils/peerRoute';
 import toast from 'react-hot-toast';
 import { getErrorMessage } from '../api/client';
 import {
@@ -8,8 +9,36 @@ import {
   getViewerSignals, sendOwnerSignal, sendViewerSignal
 } from '../api/screenShares';
 
-const NETWORK_HELP = 'Direct connection failed. Try connecting both devices to the same Wi-Fi and start a new share.';
+const NETWORK_HELP = 'Connection failed. Start a new share. If devices are on different networks, check the TURN relay or try the same Wi-Fi.';
 const directConnection = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+
+function usePeerRoute(peerRef, status) {
+  const [route, setRoute] = useState('');
+  useEffect(() => {
+    const peer = peerRef.current;
+    setRoute('');
+    if (status !== 'connected' || !peer?.getStats) return;
+    let active = true;
+    let timer;
+    async function refresh() {
+      let label = '';
+      try {
+        label = peerRoute(await peer.getStats());
+      } catch {
+        // Stats are optional and must never interrupt video.
+      }
+      if (!active || peerRef.current !== peer) return;
+      setRoute(label);
+      timer = window.setTimeout(refresh, 5000);
+    }
+    refresh();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [peerRef, status]);
+  return status === 'connected' ? route : '';
+}
 
 function getCursorPosition(event, video) {
   if (!video?.videoWidth || !video.videoHeight) return null;
@@ -64,6 +93,7 @@ export default function ScreenSharePage() {
   const cursorLayerRef = useRef(null);
   const sessionRef = useRef(null);
   const peerRef = useRef(null);
+  const route = usePeerRoute(peerRef, status);
   const cursorChannelRef = useRef(null);
   const streamRef = useRef(null);
   const pendingLocalCandidates = useRef([]);
@@ -112,7 +142,7 @@ export default function ScreenSharePage() {
         throw new Error('Screen capture stopped before pairing.');
       }
       sessionRef.current = createdSession;
-      const peer = new RTCPeerConnection(directConnection);
+      const peer = new RTCPeerConnection(createdSession.iceServers?.length ? { iceServers: createdSession.iceServers } : directConnection);
       peerRef.current = peer;
       const cursorChannel = peer.createDataChannel('viewer-cursor', { ordered: false, maxRetransmits: 0 });
       cursorChannelRef.current = cursorChannel;
@@ -148,7 +178,7 @@ export default function ScreenSharePage() {
         }
       };
       peer.onicecandidate = (event) => {
-        if (!event.candidate) return;
+        if (!event.candidate?.candidate) return;
         const candidate = event.candidate.toJSON();
         if (!publishedOffer.current) {
           pendingLocalCandidates.current.push(candidate);
@@ -329,6 +359,9 @@ export default function ScreenSharePage() {
         <span className="screen-share-icon"><Tv2 size={24} /></span>
         <h2>{paused ? 'Sharing paused' : status === 'connected' ? 'Viewer connected' : status === 'failed' ? 'Connection failed' : paired ? 'Connecting viewer…' : 'Ready to pair'}</h2>
         <p className="font-semibold tabular-nums">Session ends in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}</p>
+        {route && <p className="screen-share-hint">{route}</p>}
+        {!paired && !session.iceServers?.some(server => server.credential) &&
+          <p className="screen-share-hint">Relay unavailable. Try both devices on the same Wi-Fi.</p>}
         {!paired && <>
         <p>On the other device, open <a className="font-semibold text-brand-600 underline" href="/watch" target="_blank" rel="noreferrer">{window.location.host}/watch</a>, then enter this code:</p>
         <div className="pair-code"><span>{session.code}</span><button type="button" className="icon-button" aria-label="Copy pairing code" onClick={copyCode}><Copy size={17} /></button></div>
@@ -360,6 +393,7 @@ export function ScreenShareViewerPage() {
   const videoWrapRef = useRef(null);
   const cursorLayerRef = useRef(null);
   const peerRef = useRef(null);
+  const route = usePeerRoute(peerRef, status);
   const cursorChannelRef = useRef(null);
   const pendingLocalCandidates = useRef([]);
   const pendingRemoteCandidates = useRef([]);
@@ -405,7 +439,7 @@ export function ScreenShareViewerPage() {
     let active = true;
     let timer;
     let cursor = 0;
-    const peer = new RTCPeerConnection(directConnection);
+    const peer = new RTCPeerConnection(pair.iceServers?.length ? { iceServers: pair.iceServers } : directConnection);
     const connectionTimer = window.setTimeout(() => {
       if (peer.connectionState !== 'connected') {
         setStatus('error');
@@ -435,7 +469,7 @@ export function ScreenShareViewerPage() {
       } else if (peer.connectionState === 'disconnected') setStatus('waiting');
     };
     peer.onicecandidate = (event) => {
-      if (!event.candidate) return;
+      if (!event.candidate?.candidate) return;
       const candidate = event.candidate.toJSON();
       if (!publishedAnswer.current) {
         pendingLocalCandidates.current.push(candidate);
@@ -553,7 +587,7 @@ export function ScreenShareViewerPage() {
           </div>
           {status !== 'connected' && <div className="watch-screen-overlay">{status === 'error' ? error : 'Waiting for the shared screen…'}</div>}
         </div>
-        <div className="mt-4 flex items-center justify-between gap-3"><p className="text-xs text-slate-500">{status === 'connected' ? 'Connected live' : 'Connecting securely…'}{status === 'connected' && <span className="ml-2">Move here to point something out; this does not control the shared computer.</span>}</p><button type="button" className="btn-secondary" onClick={leave}>Leave</button></div>
+        <div className="mt-4 flex items-center justify-between gap-3"><p className="text-xs text-slate-500">{status === 'connected' ? (route || 'Connected live') : status === 'error' ? 'Connection failed' : 'Connecting securely…'}{status === 'connected' && <span className="ml-2">Move here to point something out; this does not control the shared computer.</span>}</p><button type="button" className="btn-secondary" onClick={leave}>Leave</button></div>
       </>}
     </section>
   </main>;

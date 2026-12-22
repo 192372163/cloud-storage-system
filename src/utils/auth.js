@@ -1,10 +1,16 @@
 const pendingGoogle = 'cloudspace-google-pending';
 
+// Cross-site Firebase redirects can lose their state when browser storage is partitioned.
+export function googleRedirectSupported(authDomain, location, embedded) {
+  return !embedded && location.protocol === 'https:' && Boolean(authDomain) &&
+    authDomain.trim().toLowerCase() === location.host.toLowerCase();
+}
+
 export async function googleLogin(popup, redirect, returnTo) {
   try {
     return await popup();
   } catch (error) {
-    if (!['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error?.code)) throw error;
+    if (!redirect || !['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(error?.code)) throw error;
   }
   try {
     sessionStorage.setItem(pendingGoogle, '1');
@@ -42,13 +48,15 @@ export function isEmbeddedFrame(windowObject = window) {
 export function getAuthErrorMessage(error) {
   switch (error?.code) {
     case 'auth/popup-blocked':
-      return 'Your browser blocked the Google sign-in popup. Allow popups and try again.';
+      return 'Allow pop-ups for this site in your browser settings, then select Continue with Google again. If you opened a link inside another app, open it in your browser first.';
     case 'auth/popup-closed-by-user':
       return 'Google sign-in was cancelled.';
     case 'auth/cancelled-popup-request':
       return 'Google sign-in was cancelled. Please try once more.';
     case 'auth/operation-not-supported-in-this-environment':
       return 'Open this page in a full browser window to sign in with Google.';
+    case 'auth/web-storage-unsupported':
+      return 'Enable site storage in your browser and try signing in again.';
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized for Google sign-in in Firebase. Add the deployed Vercel domain to Firebase Authorized domains.';
     case 'auth/invalid-api-key':

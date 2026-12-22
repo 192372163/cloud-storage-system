@@ -1,9 +1,11 @@
+import { effectiveLimit, baseLimit } from './billing.service.js';
 import { config } from '../config/env.js';
 import { COLLECTIONS, database, documentData, FieldValue, Timestamp } from './firestore.service.js';
 import AppError from '../utils/AppError.js';
 
 function profileFromSnapshot(snapshot) {
-  return documentData(snapshot);
+  const profile = documentData(snapshot);
+  return { ...profile, includedStorage: baseLimit(profile), storageLimit: effectiveLimit(profile) };
 }
 
 export async function ensureProfile(identity) {
@@ -16,7 +18,7 @@ export async function ensureProfile(identity) {
     if (identity.email && data.email !== identity.email) changes.email = identity.email;
     if (identity.name && !data.name) changes.name = identity.name;
     if (typeof data.storageUsed !== 'number') changes.storageUsed = 0;
-    if (typeof data.storageLimit !== 'number') changes.storageLimit = config.storageLimitBytes;
+    if (data.storageLimit !== baseLimit(data)) changes.storageLimit = baseLimit(data);
     if (Object.keys(changes).length) {
       changes.updatedAt = FieldValue.serverTimestamp();
       await profileRef.update(changes);

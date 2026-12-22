@@ -7,7 +7,7 @@ import { driveKeys } from './useDrive';
 
 const MAX_FILE_BYTES = Number(import.meta.env.VITE_MAX_FILE_SIZE_BYTES || 52428800);
 
-export function useUpload(folderId, profile) {
+export function useUpload(folderId, profile, setPlansOpen) {
   const [uploads, setUploads] = useState([]);
   const controllers = useRef(new Map());
   const queryClient = useQueryClient();
@@ -30,6 +30,7 @@ export function useUpload(folderId, profile) {
       .filter((upload) => upload.status === 'uploading')
       .reduce((sum, upload) => sum + upload.size, 0);
     if (profile && total + alreadyUploading > remaining) {
+      setPlansOpen(true);
       toast.error('These files exceed your available storage. Remove some files or free up space first.');
       return;
     }
@@ -56,6 +57,7 @@ export function useUpload(folderId, profile) {
           setUploads((current) => current.filter((upload) => upload.id !== entry.id));
         } else {
           setUploads((current) => current.map((upload) => upload.id === entry.id ? { ...upload, status: 'error', error: getErrorMessage(error) } : upload));
+          if (error.response?.data?.error?.code === 'STORAGE_QUOTA_EXCEEDED') setPlansOpen(true);
           toast.error(`${file.name}: ${getErrorMessage(error)}`);
         }
       } finally {
@@ -63,7 +65,7 @@ export function useUpload(folderId, profile) {
         queryClient.invalidateQueries({ queryKey: driveKeys.all });
       }
     }));
-  }, [folderId, profile, queryClient, uploads]);
+  }, [folderId, profile, queryClient, uploads, setPlansOpen]);
 
   const cancel = useCallback((id) => controllers.current.get(id)?.abort(), []);
   const clearCompleted = useCallback(() => setUploads((current) => current.filter((upload) => upload.status === 'uploading')), []);

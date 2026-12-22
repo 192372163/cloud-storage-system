@@ -1,14 +1,18 @@
+import { relayUrls, managedTurnConfigured } from './services/ice.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { config } from './config/env.js';
-import { emailConfigured, gmailConfigured, usesTestSender } from './services/email.service.js';
+import { emailConfigured, gmailConfigured, missingGmailSettings, usesTestSender } from './services/email.service.js';
 import apiRoutes from './routes/index.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const app = express();
+if (process.env.RENDER === 'true' && !gmailConfigured()) {
+  console.warn('Gmail settings missing or blank:', missingGmailSettings().join(', '));
+}
 const origins = config.corsOrigin === '*'
   ? '*'
   : config.corsOrigin.split(',').map((origin) => origin.trim());
@@ -28,6 +32,7 @@ app.use(morgan(config.nodeEnv === 'production' ? 'combined' : 'dev'));
 app.get('/health', (req, res) => res.json({
   success: true, message: 'Service is healthy',
   data: {
+    turnConfigured: relayUrls().length > 0 || managedTurnConfigured(),
     commit: process.env.RENDER_GIT_COMMIT?.slice(0, 12) || null,
     emailConfigured: emailConfigured(),
     emailTestSender: usesTestSender(),
