@@ -81,3 +81,7 @@ export const activity = asyncHandler(async (req, res) => {
 export const summarize = asyncHandler(async (req, res) => {
   respond(res, 'Document summary generated', await fileService.summarizeFile(req.resource));
 });
+
+export const analyze = asyncHandler(async (req, res) => {
+  respond(res, 'Document analysis generated', await fileService.analyzeFile(req.resource));
+});

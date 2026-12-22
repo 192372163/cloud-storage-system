@@ -26,6 +26,7 @@ router.get('/starred', controller.starred);
 router.get('/', validate(listQuerySchema, 'query'), controller.list);
 router.get('/:fileId/meta', validate(fileIdParamSchema, 'params'), resourceAccess('file', 'fileId'), controller.metadata);
 router.post('/:fileId/summarize', validate(fileIdParamSchema, 'params'), resourceAccess('file', 'fileId', 'viewer'), controller.summarize);
+router.post('/:fileId/analyze', validate(fileIdParamSchema, 'params'), resourceAccess('file', 'fileId', 'viewer'), controller.analyze);
 router.get('/:fileId/download', validate(fileIdParamSchema, 'params'), resourceAccess('file', 'fileId'), controller.download);
 router.patch('/:fileId/star', validate(fileIdParamSchema, 'params'), resourceAccess('file', 'fileId', 'editor'), validate(starSchema), controller.setStarred);
 router.patch('/:fileId', validate(fileIdParamSchema, 'params'), resourceAccess('file', 'fileId', 'editor'), validate(renameSchema), controller.rename);

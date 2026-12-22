@@ -12,6 +12,7 @@ import {
 } from './firestore.service.js';
 import * as storageService from './storage.service.js';
 import { extractPdfText } from './pdf-text.js';
+import { analyzeWriting, simplifyWriting } from '../utils/writingAnalysis.js';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 function encryptionKey() {
@@ -547,6 +548,16 @@ export async function summarizeFile(file) {
     updatedAt: FieldValue.serverTimestamp()
   });
   return { summary, cached: false };
+}
+
+export async function analyzeFile(file) {
+  const text = await documentText(file);
+  const summary = summarizeText(text);
+  return {
+    summary,
+    analysis: analyzeWriting(text),
+    plainLanguageSummary: simplifyWriting(summary)
+  };
 }
 
 export async function recordAccess(file) {

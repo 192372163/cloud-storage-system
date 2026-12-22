@@ -28,6 +28,10 @@ export async function summarizeFile(fileId) {
   return dataOf(await api.post(`/files/${fileId}/summarize`));
 }
 
+export async function analyzeFile(fileId) {
+  return dataOf(await api.post(`/files/${fileId}/analyze`));
+}
+
 export async function getFileMetadata(fileId) {
   return dataOf(await api.get(`/files/${fileId}/meta`));
 }

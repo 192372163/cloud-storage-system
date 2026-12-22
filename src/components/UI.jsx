@@ -3,7 +3,7 @@ import {
   Archive, AudioLines, File, FileImage, FileSpreadsheet, FileText, Film,
   Folder, Presentation, Star, X
 } from 'lucide-react';
-import { downloadFile } from '../api/files';
+import { analyzeFile, downloadFile } from '../api/files';
 import { formatBytes, fileKind } from '../utils/format';
 import { getErrorMessage } from '../api/client';
 
@@ -79,7 +79,7 @@ export function EmptyState({ icon: Icon = File, title, message, action }) {
   );
 }
 
-export function PreviewDialog({ item, publicUrl, onClose }) {
+export function PreviewDialog({ item, publicUrl, onClose, onAnalyze }) {
   const [src, setSrc] = useState(publicUrl || '');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!publicUrl);
@@ -128,9 +128,36 @@ export function PreviewDialog({ item, publicUrl, onClose }) {
   if (!item) return null;
   return (
     <Dialog open={Boolean(item)} onClose={onClose} title={item.name} description={`${formatBytes(item.size)} · Preview`} extraWide>
+      {onAnalyze && (kind === 'pdf' || kind === 'text') && <div className="mb-3 flex justify-end">
+        <button type="button" className="btn-secondary" onClick={onAnalyze}>Analyze document</button>
+      </div>}
+      {onAnalyze && (kind === 'pdf' || kind === 'text') && <PreviewAnalysis key={item.id} fileId={item.id} />}
       <div className="flex min-h-48 items-center justify-center overflow-hidden rounded-xl bg-slate-50 p-3">{body()}</div>
     </Dialog>
   );
+}
+
+function PreviewAnalysis({ fileId }) {
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    analyzeFile(fileId).then(value => active && setResult(value))
+      .catch(cause => active && setError(getErrorMessage(cause)));
+    return () => { active = false; };
+  }, [fileId]);
+  return <details className="mb-4 rounded-xl border border-slate-200 p-4" open>
+    <summary className="cursor-pointer text-sm font-semibold text-slate-800">Document analysis</summary>
+    {error ? <p className="mt-2 text-sm text-rose-600">{error}</p> : !result
+      ? <p className="mt-2 text-sm text-slate-500">Analyzing document…</p>
+      : <div className="mt-3 space-y-2 text-sm text-slate-700">
+        <p><strong>Writing style</strong> · {result.analysis.estimate}</p>
+        {result.analysis.signals.length > 0 && <ul className="list-disc pl-5">{result.analysis.signals.map(signal => <li key={signal}>{signal}</li>)}</ul>}
+        <p className="text-xs text-slate-500">Writing style cannot reliably establish human or AI authorship.</p>
+        <p className="font-semibold">Summary</p>
+        <p className="whitespace-pre-line">{result.plainLanguageSummary || 'No readable text found.'}</p>
+      </div>}
+  </details>;
 }
 
 function TextPreview({ src }) {

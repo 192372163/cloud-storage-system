@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api, getErrorMessage } from '../api/client';
-import { downloadFile, searchFiles, summarizeFile } from '../api/files';
+import { downloadFile, searchFiles, analyzeFile } from '../api/files';
 import {
   driveKeys, foldersApi, sharesApi, trashApi,
   useActivity, useContents, useDuplicates, useFilesPage, useResourceActions, useShared, useTrash
@@ -350,7 +350,11 @@ export default function DrivePage() {
           }
         )}
       />}
-      {previewItem && <PreviewDialog item={previewItem} onClose={() => setPreviewItem(null)} />}
+      {previewItem && <PreviewDialog item={previewItem} onClose={() => setPreviewItem(null)} onAnalyze={() => {
+        setActiveItem(previewItem);
+        setPreviewItem(null);
+        setActiveDialog('summary');
+      }} />}
     </div>
   );
 }
@@ -360,9 +364,9 @@ function DocumentSummaryDialog({ item, onClose }) {
 
   useEffect(() => {
     let active = true;
-    summarizeFile(item.id)
-      .then(({ summary }) => {
-        if (active) setResult({ loading: false, summary, error: '' });
+    analyzeFile(item.id)
+      .then(({ summary, analysis, plainLanguageSummary }) => {
+        if (active) setResult({ loading: false, summary, analysis, plainLanguageSummary, error: '' });
       })
       .catch((cause) => {
         if (active) setResult({ loading: false, summary: '', error: getErrorMessage(cause) });
@@ -395,6 +399,14 @@ function DocumentSummaryDialog({ item, onClose }) {
         ? <p className="rounded-xl bg-rose-50 p-4 text-sm leading-6 text-rose-700">{result.error}</p>
         : parsedSteps.length
           ? <div className="max-h-[60vh] overflow-y-auto pr-1">
+            {result.analysis && <section className="mb-5 rounded-xl border border-slate-200 p-4">
+              <h3 className="text-sm font-semibold text-slate-800">Writing analysis</h3>
+              <p className="mt-2 text-sm text-slate-700">{result.analysis.estimate}</p>
+              {result.analysis.signals.length > 0 && <ul className="mt-2 list-disc pl-5 text-sm text-slate-600">
+                {result.analysis.signals.map(signal => <li key={signal}>{signal}</li>)}
+              </ul>}
+              <p className="mt-2 text-xs text-slate-500">Style signals cannot establish whether a person or AI wrote the text.</p>
+            </section>}
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Explanation in steps</p>
             <ol className="space-y-3">
               {parsedSteps.map((step, index) => (
@@ -404,6 +416,10 @@ function DocumentSummaryDialog({ item, onClose }) {
                 </li>
               ))}
             </ol>
+            {result.plainLanguageSummary && result.plainLanguageSummary !== result.summary && <details className="mt-4 rounded-xl border border-slate-200 p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-700">Plain-language summary</summary>
+              <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-700">{result.plainLanguageSummary}</p>
+            </details>}
           </div>
           : <p className="rounded-xl bg-slate-50 p-5 text-sm leading-7 text-slate-700">No meaningful text was found in this document.</p>}
   </Dialog>;
