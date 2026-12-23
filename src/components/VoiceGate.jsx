@@ -16,25 +16,35 @@ function speakFeedback(text) {
   } catch { /* Ignore speech synthesis errors. */ }
 }
 
+const LISTEN_DURATION_MS = 5000;
+
 export default function VoiceGate({ userName, onLogout }) {
   const { voiceVerified, voiceStatus, voiceMessage, verify } = useVoiceLock();
   const [listening, setListening] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(0);
   const [heard, setHeard] = useState('');
-  const [manualInput, setManualInput] = useState('');
   const [error, setError] = useState('');
   const recognitionRef = useRef(null);
+  const timeoutRef = useRef(null);
+  const countdownRef = useRef(null);
+  const verifiedRef = useRef(voiceVerified);
+  verifiedRef.current = voiceVerified;
   const firstName = String(userName || 'user').trim().split(/\s+/)[0] || 'user';
 
-  useEffect(() => {
-    return () => {
-      try { recognitionRef.current?.abort(); } catch { /* noop */ }
-      recognitionRef.current = null;
-    };
-  }, []);
-
-  if (voiceVerified) return null;
+  function clearTimers() {
+    if (timeoutRef.current) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    if (countdownRef.current) {
+      window.clearInterval(countdownRef.current);
+      countdownRef.current = null;
+    }
+    setSecondsLeft(0);
+  }
 
   function stopListening() {
+    clearTimers();
     try { recognitionRef.current?.abort(); } catch { /* noop */ }
     recognitionRef.current = null;
     setListening(false);
@@ -56,7 +66,7 @@ export default function VoiceGate({ userName, onLogout }) {
   function startListening() {
     setError('');
     if (!NativeSpeech) {
-      setError('Speech recognition is not available in this browser. Type the phrase below to test.');
+      setError('Speech recognition is not available in this browser. Use Chrome or Edge to verify by voice.');
       return;
     }
     stopListening();
@@ -66,6 +76,22 @@ export default function VoiceGate({ userName, onLogout }) {
       recognition.continuous = false;
       recognition.interimResults = true;
       recognitionRef.current = recognition;
+
+      const deadline = Date.now() + LISTEN_DURATION_MS;
+      setSecondsLeft(Math.ceil(LISTEN_DURATION_MS / 1000));
+      countdownRef.current = window.setInterval(() => {
+        const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        setSecondsLeft(remaining);
+      }, 250);
+      timeoutRef.current = window.setTimeout(() => {
+        if (recognitionRef.current === recognition) {
+          stopListening();
+          if (!verifiedRef.current) {
+            setError('5-second voice check ended without a match. Click Verify Voice to try again.');
+          }
+        }
+      }, LISTEN_DURATION_MS);
+
       recognition.onstart = () => setListening(true);
       recognition.onresult = (event) => {
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -78,33 +104,38 @@ export default function VoiceGate({ userName, onLogout }) {
         }
       };
       recognition.onerror = (event) => {
-        if (event.error === 'no-speech') return;
-        setListening(false);
+        if (event.error === 'no-speech' || event.error === 'aborted') return;
+        stopListening();
         setError(
           ['not-allowed', 'service-not-allowed'].includes(event.error)
-            ? 'Microphone permission denied. Allow microphone access or type the phrase below.'
-            : 'Could not hear your voice. Try again or type the phrase below.'
+            ? 'Microphone permission denied. Allow microphone access and try again.'
+            : 'Could not hear your voice. Click Verify Voice and try again.'
         );
       };
       recognition.onend = () => {
         if (recognitionRef.current === recognition) {
+          clearTimers();
           recognitionRef.current = null;
           setListening(false);
         }
       };
       recognition.start();
     } catch {
-      setListening(false);
-      setError('Could not start microphone. Try again or type the phrase below.');
+      stopListening();
+      setError('Could not start microphone. Click Verify Voice and try again.');
     }
   }
 
-  function submitManual(event) {
-    event.preventDefault();
-    if (!manualInput.trim()) return;
-    handleTranscript(manualInput);
-    setManualInput('');
-  }
+  useEffect(() => {
+    if (!voiceVerified) {
+      startListening();
+    }
+    return () => {
+      stopListening();
+    };
+  }, [voiceVerified]);
+
+  if (voiceVerified) return null;
 
   return (
     <div
@@ -123,14 +154,14 @@ export default function VoiceGate({ userName, onLogout }) {
               Voice Verification Required
             </h2>
             <p className="text-xs text-slate-500">
-              Application permissions are disabled until your voice matches.
+              Login stays locked until your voice matches your username.
             </p>
           </div>
         </div>
 
         <div className="mt-4 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-700">
-          Say <strong className="text-slate-900">&ldquo;I am {firstName}&rdquo;</strong> to unlock your Drive.
-          Creating folders, uploading, deleting, and other actions stay disabled until verified.
+          Say <strong className="text-slate-900">&ldquo;{firstName}&rdquo;</strong> or{' '}
+          <strong className="text-slate-900">&ldquo;I am {firstName}&rdquo;</strong> within 5 seconds to unlock your Drive.
         </div>
 
         {voiceMessage && (
@@ -159,7 +190,7 @@ export default function VoiceGate({ userName, onLogout }) {
             className={listening ? 'btn-danger flex-1 justify-center' : 'btn-primary flex-1 justify-center'}
             onClick={listening ? stopListening : startListening}
           >
-            {listening ? <><MicOff size={16} /> Listening… Stop</> : <><Mic size={16} /> Verify Voice</>}
+            {listening ? <><MicOff size={16} /> Listening ({secondsLeft}s)… Stop</> : <><Mic size={16} /> Verify Voice</>}
           </button>
           <button
             type="button"
@@ -170,20 +201,6 @@ export default function VoiceGate({ userName, onLogout }) {
             <LogOut size={16} /> Sign out
           </button>
         </div>
-
-        <form onSubmit={submitManual} className="mt-3 flex items-center gap-2">
-          <input
-            type="text"
-            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            placeholder={`Or type: I am ${firstName}`}
-            aria-label="Voice verification phrase"
-            value={manualInput}
-            onChange={(e) => setManualInput(e.target.value)}
-          />
-          <button type="submit" className="btn-secondary text-xs">
-            Verify
-          </button>
-        </form>
       </div>
     </div>
   );

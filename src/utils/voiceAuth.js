@@ -10,7 +10,7 @@ export function extractClaimedName(transcript) {
   const text = normalize(transcript);
   if (!text) return '';
   const match = text.match(/^(?:(?:hey|hi|hello)\s+)?(?:i\s*am|im|my\s+name\s+is|this\s+is)\s+(.+)$/);
-  return match ? match[1].trim() : '';
+  return match ? match[1].trim() : text;
 }
 
 export function namesMatch(claimed, actual) {
