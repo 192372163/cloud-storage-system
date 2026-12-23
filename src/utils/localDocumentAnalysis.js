@@ -1,16 +1,20 @@
 import { analyzeWriting, simplifyWriting } from '../../utils/writingAnalysis.js';
 
 function summarize(text) {
-  const sentences = (text.replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [])
+  const lines = text.split(/\n+/).map(line => line.trim()).filter(Boolean);
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  const sentenceParts = normalized.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [];
+  const sentences = (sentenceParts.length < 3 && lines.length > 1 ? lines : sentenceParts)
     .map(sentence => sentence.trim()).filter(Boolean);
-  if (sentences.length <= 4) return sentences.join(' ');
+  const bounded = value => value.length <= 1200 ? value : value.slice(0, 1200).replace(/\s+\S*$/, '') + '…';
+  if (sentences.length <= 4) return bounded(sentences.join(' '));
   const counts = new Map();
   const words = value => value.toLowerCase().match(/\b[a-z]{5,}\b/g) || [];
   words(text).forEach(word => counts.set(word, (counts.get(word) || 0) + 1));
   return sentences.map((sentence, index) => ({ sentence, index,
     score: words(sentence).reduce((sum, word) => sum + (counts.get(word) || 0), 0) / Math.max(1, words(sentence).length) + (index < 2 ? 2 : 0)
   })).sort((a, b) => b.score - a.score).slice(0, 4).sort((a, b) => a.index - b.index)
-    .map(entry => entry.sentence).join(' ');
+    .map(entry => entry.sentence).join(' ').slice(0, 1200);
 }
 
 async function readPdf(file) {
