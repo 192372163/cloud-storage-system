@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lock, LogOut, Mic, MicOff, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useVoiceLock } from '../context/VoiceLockContext';
+import { LocalSpeech, localAvailable } from '../utils/localSpeech';
+import { verifyVoicePhrase } from '../utils/voiceAuth';
 
 const NativeSpeech = typeof window !== 'undefined'
   ? (window.SpeechRecognition || window.webkitSpeechRecognition)
@@ -27,6 +29,7 @@ export default function VoiceGate({ userName, onLogout }) {
   const recognitionRef = useRef(null);
   const timeoutRef = useRef(null);
   const countdownRef = useRef(null);
+  const latestHeardRef = useRef('');
   const verifiedRef = useRef(voiceVerified);
   verifiedRef.current = voiceVerified;
   const firstName = String(userName || 'user').trim().split(/\s+/)[0] || 'user';
@@ -45,15 +48,27 @@ export default function VoiceGate({ userName, onLogout }) {
 
   function stopListening() {
     clearTimers();
-    try { recognitionRef.current?.abort(); } catch { /* noop */ }
+    const session = recognitionRef.current;
     recognitionRef.current = null;
+    try { session?.abort(); } catch { /* noop */ }
     setListening(false);
   }
 
-  function handleTranscript(text) {
+  function handleTranscript(text, isFinal = true) {
     const cleaned = String(text || '').trim();
     if (!cleaned) return;
+    latestHeardRef.current = cleaned;
     setHeard(cleaned);
+    if (!isFinal) {
+      if (verifyVoicePhrase(cleaned, userName).matched) {
+        const result = verify(cleaned);
+        if (result.matched) {
+          stopListening();
+          speakFeedback(result.message);
+        }
+      }
+      return;
+    }
     const result = verify(cleaned);
     if (result.matched) {
       stopListening();
@@ -63,18 +78,22 @@ export default function VoiceGate({ userName, onLogout }) {
     }
   }
 
-  function startListening() {
+  function startListening(useLocal = !NativeSpeech) {
     setError('');
-    if (!NativeSpeech) {
+    const Recognition = useLocal ? (localAvailable ? LocalSpeech : null) : NativeSpeech;
+    if (!Recognition) {
       setError('Speech recognition is not available in this browser. Use Chrome or Edge to verify by voice.');
       return;
     }
     stopListening();
+    latestHeardRef.current = '';
     try {
-      const recognition = new NativeSpeech();
-      recognition.lang = 'en-IN';
-      recognition.continuous = false;
-      recognition.interimResults = true;
+      const recognition = new Recognition();
+      if (!useLocal) {
+        recognition.lang = 'en-IN';
+        recognition.continuous = true;
+        recognition.interimResults = true;
+      }
       recognitionRef.current = recognition;
 
       const deadline = Date.now() + LISTEN_DURATION_MS;
@@ -85,31 +104,48 @@ export default function VoiceGate({ userName, onLogout }) {
       }, 250);
       timeoutRef.current = window.setTimeout(() => {
         if (recognitionRef.current === recognition) {
+          const finalHeard = latestHeardRef.current;
           stopListening();
           if (!verifiedRef.current) {
+            if (finalHeard) {
+              const result = verify(finalHeard);
+              if (result.matched) {
+                speakFeedback(result.message);
+                return;
+              }
+            }
             setError('5-second voice check ended without a match. Click Verify Voice to try again.');
           }
         }
       }, LISTEN_DURATION_MS);
 
-      recognition.onstart = () => setListening(true);
+      recognition.onstart = () => {
+        if (recognitionRef.current === recognition) setListening(true);
+      };
       recognition.onresult = (event) => {
+        if (recognitionRef.current !== recognition) return;
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const transcript = event.results[i][0].transcript.trim();
           if (!transcript) continue;
-          setHeard(transcript);
-          if (event.results[i].isFinal) {
-            handleTranscript(transcript);
-          }
+          handleTranscript(transcript, Boolean(event.results[i].isFinal));
         }
       };
       recognition.onerror = (event) => {
+        if (recognitionRef.current !== recognition) return;
         if (event.error === 'no-speech' || event.error === 'aborted') return;
+        if (!useLocal && localAvailable && ['network', 'service-not-allowed', 'language-not-supported'].includes(event.error)) {
+          startListening(true);
+          return;
+        }
         stopListening();
         setError(
-          ['not-allowed', 'service-not-allowed'].includes(event.error)
-            ? 'Microphone permission denied. Allow microphone access and try again.'
-            : 'Could not hear your voice. Click Verify Voice and try again.'
+          event.error === 'audio-capture'
+            ? 'No microphone detected. Connect a microphone and click Verify Voice.'
+            : ['not-allowed', 'service-not-allowed'].includes(event.error)
+              ? 'Microphone permission denied. Allow microphone access and click Verify Voice.'
+              : event.error === 'network'
+                ? 'Speech service network error. Check your connection and click Verify Voice.'
+                : 'Could not hear your voice. Click Verify Voice and try again.'
         );
       };
       recognition.onend = () => {
@@ -127,10 +163,14 @@ export default function VoiceGate({ userName, onLogout }) {
   }
 
   useEffect(() => {
-    if (!voiceVerified) {
-      startListening();
-    }
+    if (voiceVerified) return undefined;
+    let alive = true;
+    // Defer past React Strict Mode's initial discarded mount before requesting the microphone.
+    queueMicrotask(() => {
+      if (alive && !verifiedRef.current) startListening();
+    });
     return () => {
+      alive = false;
       stopListening();
     };
   }, [voiceVerified]);
@@ -188,7 +228,7 @@ export default function VoiceGate({ userName, onLogout }) {
           <button
             type="button"
             className={listening ? 'btn-danger flex-1 justify-center' : 'btn-primary flex-1 justify-center'}
-            onClick={listening ? stopListening : startListening}
+            onClick={listening ? stopListening : () => startListening()}
           >
             {listening ? <><MicOff size={16} /> Listening ({secondsLeft}s)… Stop</> : <><Mic size={16} /> Verify Voice</>}
           </button>
